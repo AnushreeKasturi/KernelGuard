@@ -1,0 +1,156 @@
+import os
+import sys
+
+import pytest
+
+from kernelguard import daemon as d
+from kernelguard import events
+from kernelguard.cgroup import Cgroup
+from kernelguard.events import RawEvent
+from tests.fakebpf import FakeBPF
+
+posix_only = pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork()")
+
+
+@pytest.fixture
+def cgroot(tmp_path, monkeypatch):
+    """A fake cgroup v2 root. Membership is kept in memory so cleanup never
+    signals a real (possibly reused) pid number from a plain file."""
+    (tmp_path / "cgroup.controllers").write_text("")
+    members = {}
+    monkeypatch.setattr(Cgroup, "add_pid",
+                        lambda self, pid: members.setdefault(self.path, []).append(pid))
+    monkeypatch.setattr(Cgroup, "pids", lambda self: members.get(self.path, []))
+    monkeypatch.setattr(Cgroup, "kill", lambda self: None)
+    return str(tmp_path)
+
+
+@pytest.fixture
+def kg(cgroot):
+    seen = []
+    k = d.KernelGuardDaemon(on_event=seen.append, bpf_factory=FakeBPF,
+                            cgroup_root=cgroot)
+    k.seen = seen
+    k.load()
+    yield k
+    k.cleanup()
+
+
+def cfg(kg, key):
+    return kg.bpf["kg_config"][key]
+
+
+def test_load_sets_defaults(kg):
+    assert kg.bpf.src_file == d.DEFAULT_SOURCE
+    assert f"-I{d.BPF_DIR}" in kg.bpf.cflags
+    assert cfg(kg, d.CFG_SELF) == os.getpid()
+    assert cfg(kg, d.CFG_MODE) == d.MODE_ALL
+    assert cfg(kg, d.CFG_FOLLOW_FORKS) == 1
+
+
+def test_missing_source(tmp_path):
+    k = d.KernelGuardDaemon(source=str(tmp_path / "nope.c"), bpf_factory=FakeBPF)
+    with pytest.raises(d.DaemonError, match="not found"):
+        k.load()
+
+
+def test_compile_error_is_wrapped():
+    def broken(**kw):
+        raise Exception("error: use of undeclared identifier")
+    with pytest.raises(d.DaemonError, match="failed to load"):
+        d.KernelGuardDaemon(bpf_factory=broken).load()
+
+
+def test_watch_pid_switches_mode(kg):
+    kg.watch_pid(4321)
+    kg.watch_pid(4322)
+    assert cfg(kg, d.CFG_MODE) == d.MODE_PID
+    assert kg.watched_pids() == [4321, 4322]
+    kg.unwatch_pid(4321)
+    kg.unwatch_pid(9999)  # not watched: no error
+    assert kg.watched_pids() == [4322]
+
+
+def test_watch_pid_rejects_bad_pid(kg):
+    with pytest.raises(ValueError):
+        kg.watch_pid(0)
+
+
+def test_watch_cgroup(kg):
+    cg = kg.new_cgroup("x")
+    kg.watch_cgroup(cg)
+    assert cfg(kg, d.CFG_MODE) == d.MODE_CGROUP
+    assert cfg(kg, d.CFG_CGROUP) == cg.id
+
+
+def test_events_reach_callback(kg):
+    kg.bpf.pending.append(bytes(RawEvent(type=events.EV_EXEC, pid=5, path=b"/bin/sh")))
+    kg.poll()
+    assert [(e.type, e.pid, e.path) for e in kg.seen] == [("EXEC", 5, "/bin/sh")]
+
+
+def test_bad_callback_does_not_kill_daemon(cgroot):
+    def boom(ev):
+        raise RuntimeError("callback bug")
+    k = d.KernelGuardDaemon(on_event=boom, bpf_factory=FakeBPF).load()
+    k.bpf.pending.append(bytes(RawEvent(type=events.EV_EXEC)))
+    k.poll()  # must not raise
+    k.cleanup()
+
+
+def test_cleanup_detaches_once_and_is_idempotent(kg):
+    bpf = kg.bpf
+    kg.new_cgroup("c")
+    path = kg.cgroup.path
+    kg.cleanup()
+    kg.cleanup()
+    assert bpf.cleaned == 1
+    assert kg.bpf is None and kg.cgroup is None
+    assert not os.path.exists(path)
+
+
+def test_context_manager_cleans_up_on_error(cgroot):
+    k = d.KernelGuardDaemon(bpf_factory=FakeBPF, cgroup_root=cgroot)
+    with pytest.raises(RuntimeError):
+        with k:
+            bpf = k.bpf
+            raise RuntimeError("boom")
+    assert bpf.cleaned == 1
+
+
+@posix_only
+@pytest.mark.parametrize("isolation", ["pid", "cgroup"])
+def test_run_target_registers_before_exec(kg, isolation, tmp_path):
+    marker = tmp_path / "ran"
+    code = kg.run_target([sys.executable, "-c",
+                          f"open({str(marker)!r}, 'w').write('ok'); raise SystemExit(3)"],
+                         isolation=isolation)
+    assert code == 3
+    assert marker.read_text() == "ok"
+    if isolation == "pid":
+        assert cfg(kg, d.CFG_MODE) == d.MODE_PID
+    else:
+        assert cfg(kg, d.CFG_MODE) == d.MODE_CGROUP
+        assert cfg(kg, d.CFG_CGROUP) == kg.cgroup.id
+
+
+@posix_only
+def test_run_target_missing_binary(kg):
+    assert kg.run_target(["/nonexistent/binary"], isolation="pid") == 127
+
+
+@posix_only
+def test_stop_kills_target(kg):
+    pid = kg.spawn(["sleep", "30"], isolation="pid")
+    kg.stop()
+    code = kg.wait_target(pid)
+    assert code == -9
+
+
+def test_cli_requires_one_target():
+    with pytest.raises(SystemExit):
+        d._parse_args([])
+    with pytest.raises(SystemExit):
+        d._parse_args(["--all", "--pid", "1"])
+    args = d._parse_args(["--isolation", "pid", "--", "python3", "x.py"])
+    assert args.command == ["python3", "x.py"] and args.isolation == "pid"

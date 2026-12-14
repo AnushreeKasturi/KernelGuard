@@ -1,0 +1,378 @@
+"""KernelGuard controller daemon.
+
+Loads the eBPF programs with bcc, tells the kernel which processes to watch
+(everything, a PID tree, or a cgroup), streams intercept events to a callback
+and detaches every probe on exit.
+
+Library use (this is what the kernelguard CLI builds on):
+
+    with KernelGuardDaemon(on_event=print) as kg:
+        code = kg.run_target(["python3", "untrusted.py"], isolation="cgroup")
+
+Standalone use, for testing the controller on its own:
+
+    sudo python3 -m kernelguard.daemon -- python3 untrusted.py
+    sudo python3 -m kernelguard.daemon --pid 1234
+    sudo python3 -m kernelguard.daemon --all --json
+"""
+
+import argparse
+import ctypes as ct
+import logging
+import os
+import signal
+import sys
+import time
+import uuid
+
+from .cgroup import Cgroup, CgroupError
+from .events import Event
+
+log = logging.getLogger("kernelguard.daemon")
+
+BPF_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bpf")
+DEFAULT_SOURCE = os.path.join(BPF_DIR, "kernelguard.bpf.c")
+
+# Keep in sync with kg_common.h
+MODE_ALL, MODE_PID, MODE_CGROUP = 0, 1, 2
+CFG_MODE, CFG_CGROUP, CFG_SELF, CFG_FOLLOW_FORKS = 0, 1, 2, 3
+MODES = {"all": MODE_ALL, "pid": MODE_PID, "cgroup": MODE_CGROUP}
+
+DRAIN_POLLS = 3  # perf-buffer polls after the target exits, to catch stragglers
+
+
+class DaemonError(RuntimeError):
+    pass
+
+
+def _load_bcc():
+    try:
+        from bcc import BPF
+    except ImportError as e:
+        raise DaemonError(
+            "bcc is not installed (apt install python3-bpfcc, "
+            "or see docs/controller.md)") from e
+    return BPF
+
+
+class KernelGuardDaemon:
+    def __init__(self, source=DEFAULT_SOURCE, on_event=None, on_lost=None,
+                 follow_forks=True, cflags=None, bpf_factory=None,
+                 cgroup_root=None, page_cnt=64):
+        self.source = source
+        self.on_event = on_event or (lambda ev: print(ev, flush=True))
+        self.on_lost = on_lost or (lambda n: log.warning("lost %d events", n))
+        self.follow_forks = follow_forks
+        self.cflags = list(cflags or [])
+        self._bpf_factory = bpf_factory
+        self._cgroup_root = cgroup_root
+        self.page_cnt = page_cnt
+
+        self.bpf = None
+        self.cgroup = None
+        self.mode = None
+        self._target_pid = None
+        self._stop = False
+        self._events_open = False
+        self._old_handlers = {}
+
+    # -- loading ----------------------------------------------------------
+    def load(self):
+        if self.bpf is not None:
+            return self
+        factory = self._bpf_factory or _load_bcc()
+        if not os.path.exists(self.source):
+            raise DaemonError(f"eBPF source not found: {self.source}")
+        log.info("compiling and attaching %s", self.source)
+        try:
+            self.bpf = factory(src_file=self.source,
+                               cflags=[f"-I{BPF_DIR}", *self.cflags])
+        except Exception as e:
+            raise DaemonError(f"failed to load eBPF program: {e}") from e
+        self._set_cfg(CFG_SELF, os.getpid())
+        self._set_cfg(CFG_FOLLOW_FORKS, 1 if self.follow_forks else 0)
+        self.set_mode("all")
+        return self
+
+    def _table(self, name):
+        if self.bpf is None:
+            raise DaemonError("eBPF program not loaded; call load() first")
+        return self.bpf[name]
+
+    def _set_cfg(self, key, value):
+        self._table("kg_config")[ct.c_int(key)] = ct.c_uint64(value)
+
+    # -- target selection -------------------------------------------------
+    def set_mode(self, mode):
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}; expected one of {list(MODES)}")
+        self._set_cfg(CFG_MODE, MODES[mode])
+        self.mode = mode
+
+    def watch_pid(self, pid):
+        """Trace this PID (and, with follow_forks, everything it spawns)."""
+        if pid <= 0:
+            raise ValueError(f"bad pid: {pid}")
+        self._table("kg_target_pids")[ct.c_uint32(pid)] = ct.c_uint8(1)
+        if self.mode != "pid":
+            self.set_mode("pid")
+
+    def unwatch_pid(self, pid):
+        try:
+            del self._table("kg_target_pids")[ct.c_uint32(pid)]
+        except KeyError:
+            pass
+
+    def watched_pids(self):
+        return sorted(k.value for k in self._table("kg_target_pids").keys())
+
+    def watch_cgroup(self, cgroup):
+        """Trace every task in this cgroup (a Cgroup or a raw cgroup id)."""
+        cg_id = cgroup.id if isinstance(cgroup, Cgroup) else int(cgroup)
+        self._set_cfg(CFG_CGROUP, cg_id)
+        self.set_mode("cgroup")
+
+    def new_cgroup(self, name=None):
+        if self.cgroup is not None:
+            raise DaemonError("this daemon already manages a cgroup")
+        name = name or f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        kw = {"root": self._cgroup_root} if self._cgroup_root else {}
+        self.cgroup = Cgroup(name, **kw).create()
+        log.info("created cgroup %s (id %d)", self.cgroup.path, self.cgroup.id)
+        return self.cgroup
+
+    # -- events -----------------------------------------------------------
+    def _handle(self, cpu, data, size):
+        try:
+            ev = Event.from_buffer(data)
+        except Exception:
+            log.exception("could not decode event")
+            return
+        try:
+            self.on_event(ev)
+        except Exception:
+            log.exception("event callback failed")
+
+    def open_events(self):
+        if not self._events_open:
+            self._table("kg_events").open_perf_buffer(
+                self._handle, page_cnt=self.page_cnt, lost_cb=self.on_lost)
+            self._events_open = True
+
+    def poll(self, timeout_ms=100):
+        self.open_events()
+        self.bpf.perf_buffer_poll(timeout=timeout_ms)
+
+    def stop(self):
+        self._stop = True
+
+    def run_forever(self):
+        """Stream events until stop() or a signal."""
+        self._stop = False
+        while not self._stop:
+            self.poll()
+
+    def follow_pid(self, pid):
+        """Stream events for a process we did not start, until it exits."""
+        self._stop = False
+        while not self._stop:
+            self.poll()
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            except PermissionError:
+                pass  # exists, owned by someone else
+        for _ in range(DRAIN_POLLS):
+            self.bpf.perf_buffer_poll(timeout=50)
+
+    # -- running a target -------------------------------------------------
+    def spawn(self, argv, isolation="cgroup", env=None):
+        """Fork argv, register the child with the kernel filter, then let it
+        exec. The child is held on a pipe until it is registered, so even its
+        very first execve is traced."""
+        if isolation not in ("cgroup", "pid"):
+            raise ValueError("isolation must be 'cgroup' or 'pid'")
+        if not argv:
+            raise ValueError("empty command")
+        if isolation == "cgroup":
+            self.new_cgroup()
+
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:  # child
+            try:
+                os.close(w)
+                if os.read(r, 1) != b"1":
+                    os._exit(126)  # parent bailed out
+                os.close(r)
+                for sig in (signal.SIGINT, signal.SIGTERM):
+                    signal.signal(sig, signal.SIG_DFL)
+                if env is None:
+                    os.execvp(argv[0], argv)
+                os.execvpe(argv[0], argv, env)
+            except BaseException as e:  # noqa: BLE001 - must never return
+                try:
+                    os.write(2, f"kernelguard: cannot run {argv[0]}: {e}\n".encode())
+                finally:
+                    os._exit(127)
+
+        os.close(r)
+        try:
+            if isolation == "cgroup":
+                self.cgroup.add_pid(pid)
+                self.watch_cgroup(self.cgroup)
+            else:
+                self.watch_pid(pid)
+            self.open_events()
+        except BaseException:
+            os.close(w)  # child reads EOF and exits 126
+            os.waitpid(pid, 0)
+            raise
+        os.write(w, b"1")
+        os.close(w)
+        self._target_pid = pid
+        log.info("started pid %d under %s isolation: %s",
+                 pid, isolation, " ".join(argv))
+        return pid
+
+    def wait_target(self, pid=None):
+        """Poll events until the target exits; return its exit code."""
+        pid = pid or self._target_pid
+        status = None
+        while status is None and not self._stop:
+            self.poll(100)
+            done, st = os.waitpid(pid, os.WNOHANG)
+            if done:
+                status = st
+        if status is None:  # stopped by signal: take the target down with us
+            self._kill_target(pid)
+            _, status = os.waitpid(pid, 0)
+        for _ in range(DRAIN_POLLS):
+            self.bpf.perf_buffer_poll(timeout=50)
+        self._target_pid = None
+        return os.waitstatus_to_exitcode(status)
+
+    def run_target(self, argv, isolation="cgroup", env=None):
+        self.spawn(argv, isolation=isolation, env=env)
+        return self.wait_target()
+
+    def _kill_target(self, pid):
+        if self.cgroup is not None:
+            self.cgroup.kill()
+            return
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    # -- lifecycle --------------------------------------------------------
+    def install_signal_handlers(self):
+        def handler(signum, frame):
+            log.info("received %s, shutting down", signal.Signals(signum).name)
+            self.stop()
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            self._old_handlers[sig] = signal.signal(sig, handler)
+
+    def restore_signal_handlers(self):
+        for sig, old in self._old_handlers.items():
+            signal.signal(sig, old)
+        self._old_handlers.clear()
+
+    def cleanup(self):
+        """Detach every probe and remove our cgroup. Safe to call twice."""
+        if self._target_pid is not None:
+            self._kill_target(self._target_pid)
+            try:
+                os.waitpid(self._target_pid, 0)
+            except ChildProcessError:
+                pass
+            self._target_pid = None
+        if self.cgroup is not None:
+            try:
+                self.cgroup.destroy()
+            except CgroupError as e:
+                log.error("%s", e)
+            self.cgroup = None
+        if self.bpf is not None:
+            log.info("detaching probes")
+            try:
+                self.bpf.cleanup()
+            finally:
+                self.bpf = None
+                self._events_open = False
+        self.restore_signal_handlers()
+
+    def __enter__(self):
+        self.install_signal_handlers()
+        try:
+            return self.load()
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def __exit__(self, *exc):
+        self.cleanup()
+
+
+# -- standalone entry point ----------------------------------------------
+def _parse_args(argv):
+    p = argparse.ArgumentParser(
+        prog="python3 -m kernelguard.daemon",
+        description="KernelGuard controller: load the eBPF hooks and log "
+                    "intercepted syscalls.")
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--pid", type=int,
+                        help="attach to an already-running process")
+    target.add_argument("--all", action="store_true",
+                        help="trace every process (noisy)")
+    p.add_argument("--isolation", choices=("cgroup", "pid"), default="cgroup",
+                   help="how to scope a command you launch (default: cgroup)")
+    p.add_argument("--no-follow-forks", action="store_true",
+                   help="with --pid/--isolation pid, do not trace children")
+    p.add_argument("--source", default=DEFAULT_SOURCE,
+                   help="eBPF C source to load")
+    p.add_argument("--json", action="store_true",
+                   help="print one JSON object per event")
+    p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("command", nargs=argparse.REMAINDER,
+                   help="command to run under KernelGuard (after --)")
+    args = p.parse_args(argv)
+    if args.command and args.command[0] == "--":
+        args.command = args.command[1:]
+    if bool(args.command) + (args.pid is not None) + args.all != 1:
+        p.error("give exactly one of: a command after --, --pid PID, or --all")
+    return args
+
+
+def main(argv=None):
+    args = _parse_args(sys.argv[1:] if argv is None else argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
+                        format="kernelguard: %(message)s", stream=sys.stderr)
+    if os.geteuid() != 0:
+        print("kernelguard: must run as root to load eBPF programs",
+              file=sys.stderr)
+        return 1
+
+    printer = (lambda ev: print(ev.to_json(), flush=True)) if args.json \
+        else (lambda ev: print(ev, flush=True))
+    daemon = KernelGuardDaemon(source=args.source, on_event=printer,
+                               follow_forks=not args.no_follow_forks)
+    try:
+        with daemon:
+            if args.command:
+                return daemon.run_target(args.command, isolation=args.isolation)
+            if args.pid is not None:
+                os.kill(args.pid, 0)  # raises if it does not exist
+                daemon.watch_pid(args.pid)
+                daemon.follow_pid(args.pid)
+            else:
+                daemon.run_forever()
+            return 0
+    except (DaemonError, CgroupError, ProcessLookupError) as e:
+        print(f"kernelguard: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
