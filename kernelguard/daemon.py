@@ -27,15 +27,19 @@ import uuid
 
 from .cgroup import Cgroup, CgroupError
 from .events import Event
+from .policy_maps import RULE_MAPS, compile_policy, make_key
 
 log = logging.getLogger("kernelguard.daemon")
 
 BPF_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bpf")
+COMMON_HEADER = os.path.join(BPF_DIR, "kg_common.h")
 DEFAULT_SOURCE = os.path.join(BPF_DIR, "kernelguard.bpf.c")
 
 # Keep in sync with kg_common.h
 MODE_ALL, MODE_PID, MODE_CGROUP = 0, 1, 2
 CFG_MODE, CFG_CGROUP, CFG_SELF, CFG_FOLLOW_FORKS = 0, 1, 2, 3
+CFG_PIDNS_DEV, CFG_PIDNS_INO = 4, 5
+CFG_POLICY, CFG_NET_DENY, CFG_FS_DENY = 6, 7, 8
 MODES = {"all": MODE_ALL, "pid": MODE_PID, "cgroup": MODE_CGROUP}
 
 DRAIN_POLLS = 3  # perf-buffer polls after the target exits, to catch stragglers
@@ -55,6 +59,22 @@ def _load_bcc():
     return BPF
 
 
+def _read_source(path):
+    """Return the eBPF source with kg_common.h pasted in. bcc only expands
+    TRACEPOINT_PROBE and map calls in the main file, not in headers."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    with open(COMMON_HEADER, encoding="utf-8") as f:
+        return text.replace('#include "kg_common.h"', f.read(), 1)
+
+
+def _pid_namespace():
+    """(device, inode) of our PID namespace, with the device number encoded
+    the way the kernel does."""
+    st = os.stat("/proc/self/ns/pid")
+    return os.major(st.st_dev) << 20 | os.minor(st.st_dev), st.st_ino
+
+
 class KernelGuardDaemon:
     def __init__(self, source=DEFAULT_SOURCE, on_event=None, on_lost=None,
                  follow_forks=True, cflags=None, bpf_factory=None,
@@ -72,6 +92,7 @@ class KernelGuardDaemon:
         self.cgroup = None
         self.mode = None
         self._target_pid = None
+        self._rules = {name: set() for name in RULE_MAPS}
         self._stop = False
         self._events_open = False
         self._old_handlers = {}
@@ -85,10 +106,13 @@ class KernelGuardDaemon:
             raise DaemonError(f"eBPF source not found: {self.source}")
         log.info("compiling and attaching %s", self.source)
         try:
-            self.bpf = factory(src_file=self.source,
+            self.bpf = factory(text=_read_source(self.source),
                                cflags=[f"-I{BPF_DIR}", *self.cflags])
         except Exception as e:
             raise DaemonError(f"failed to load eBPF program: {e}") from e
+        dev, ino = _pid_namespace()
+        self._set_cfg(CFG_PIDNS_DEV, dev)
+        self._set_cfg(CFG_PIDNS_INO, ino)
         self._set_cfg(CFG_SELF, os.getpid())
         self._set_cfg(CFG_FOLLOW_FORKS, 1 if self.follow_forks else 0)
         self.set_mode("all")
@@ -124,6 +148,7 @@ class KernelGuardDaemon:
             pass
 
     def watched_pids(self):
+        """PIDs passed to watch_pid() that are still running."""
         return sorted(k.value for k in self._table("kg_target_pids").keys())
 
     def watch_cgroup(self, cgroup):
@@ -140,6 +165,41 @@ class KernelGuardDaemon:
         self.cgroup = Cgroup(name, **kw).create()
         log.info("created cgroup %s (id %d)", self.cgroup.path, self.cgroup.id)
         return self.cgroup
+
+    # -- policy -----------------------------------------------------------
+    def load_policy(self, policy):
+        """Load a SecurityPolicy (or its dict) into the kernel, replacing any
+        policy already there. Load it before starting the target."""
+        rules, net_deny, fs_deny = compile_policy(policy)
+        try:
+            # Rules first, so that a default of deny never applies without its
+            # exceptions. Old rules go last, so a reload never drops a deny
+            # rule that both policies have.
+            for name, wanted in rules.items():
+                for rule in wanted - self._rules[name]:
+                    self._table(name)[make_key(name, rule)] = ct.c_uint8(1)
+                    self._rules[name].add(rule)
+            self._set_cfg(CFG_NET_DENY, int(net_deny))
+            self._set_cfg(CFG_FS_DENY, int(fs_deny))
+            self._set_cfg(CFG_POLICY, 1)
+            self._drop_rules(keep=rules)
+        except DaemonError:
+            raise
+        except Exception as e:
+            raise DaemonError(f"failed to load policy: {e}") from e
+        log.info("policy loaded: %d kernel rules",
+                 sum(len(r) for r in rules.values()))
+
+    def unload_policy(self):
+        """Go back to logging only."""
+        self._set_cfg(CFG_POLICY, 0)
+        self._drop_rules(keep={})
+
+    def _drop_rules(self, keep):
+        for name, loaded in self._rules.items():
+            for rule in loaded - keep.get(name, set()):
+                del self._table(name)[make_key(name, rule)]
+                loaded.discard(rule)
 
     # -- events -----------------------------------------------------------
     def _handle(self, cpu, data, size):
@@ -301,6 +361,7 @@ class KernelGuardDaemon:
             finally:
                 self.bpf = None
                 self._events_open = False
+                self._rules = {name: set() for name in RULE_MAPS}
         self.restore_signal_handlers()
 
     def __enter__(self):
@@ -330,6 +391,8 @@ def _parse_args(argv):
                    help="how to scope a command you launch (default: cgroup)")
     p.add_argument("--no-follow-forks", action="store_true",
                    help="with --pid/--isolation pid, do not trace children")
+    p.add_argument("--policy", metavar="FILE",
+                   help="JSON policy to load into the kernel")
     p.add_argument("--source", default=DEFAULT_SOURCE,
                    help="eBPF C source to load")
     p.add_argument("--json", action="store_true",
@@ -354,12 +417,23 @@ def main(argv=None):
               file=sys.stderr)
         return 1
 
+    policy = None
+    if args.policy:
+        from .policy import PolicyError, SecurityPolicy
+        try:
+            policy = SecurityPolicy.load(args.policy)
+        except PolicyError as e:
+            print(f"kernelguard: {e}", file=sys.stderr)
+            return 1
+
     printer = (lambda ev: print(ev.to_json(), flush=True)) if args.json \
         else (lambda ev: print(ev, flush=True))
     daemon = KernelGuardDaemon(source=args.source, on_event=printer,
                                follow_forks=not args.no_follow_forks)
     try:
         with daemon:
+            if policy is not None:
+                daemon.load_policy(policy)
             if args.command:
                 return daemon.run_target(args.command, isolation=args.isolation)
             if args.pid is not None:
