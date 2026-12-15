@@ -1,87 +1,162 @@
-# KernelGuard – Environment Setup Guide
 
-## 1. Project Information
+# KernelGuard – Linux Environment Setup Guide
 
-- Project: KernelGuard
-- Role: Person 4 – Packaging and Security QA
-- Purpose: Prepare a reproducible Linux testing environment.
+## 1. Introduction
 
-## 2. Required Software
+This document describes the Linux development and testing environment prepared for the KernelGuard project.
 
-| Software | Purpose |
+KernelGuard is a Linux-based security monitoring tool that uses eBPF and BCC to monitor process activities, file operations, and network connections.
+
+The testing environment is configured using Ubuntu running inside Oracle VirtualBox.
+
+## 2. System Environment
+
+| Component | Installed Version |
 |---|---|
-| Ubuntu Linux | Testing operating system |
-| Python 3 | Test script development |
-| pip | Python package installation |
-| GCC | C compilation |
-| Git | Version control |
-| BCC | eBPF development and monitoring |
-| Linux Headers | Kernel development support |
-| pytest | Automated testing |
+| Operating System | Ubuntu 24.04 LTS |
+| Linux Kernel | 7.0.0-44-generic |
+| Python | 3.12.3 |
+| GCC | 13.3.0 |
+| Git | 2.43.0 |
+| Pytest | 7.4.4 |
+| BCC | Installed and verified |
+| Linux Kernel Headers | Installed |
 
-## 3. System Requirements
+## 3. Virtual Machine Configuration
 
-- Linux operating system with a compatible kernel.
-- Administrator/root access.
-- Internet connection for package installation.
-- Sufficient disk space for development tools and testing.
+The Linux environment was created using Oracle VirtualBox.
 
-## 4. Installation Commands
+| Configuration | Value |
+|---|---|
+| Virtual Machine Name | KernelGuard-Ubuntu |
+| Operating System | Ubuntu 24.04 LTS |
+| RAM | 4 GB |
+| CPU Cores | 2 |
+| Virtual Disk | 40 GB |
 
-Update Ubuntu:
+## 4. Required Dependencies
+
+The following tools and packages were installed:
+
+- Python 3
+- Python pip
+- Python virtual environment
+- GCC compiler
+- Make
+- Git
+- Linux kernel headers
+- BCC tools
+- Python BCC bindings
+- Pytest
+
+## 5. Installation Steps
+
+### Step 1: Update Ubuntu packages
 
 ```bash
 sudo apt update
-sudo apt upgrade -y
 ```
 
-Install Python and development tools:
+### Step 2: Install development tools
 
 ```bash
-sudo apt install python3 python3-pip python3-venv -y
-sudo apt install build-essential git -y
+sudo apt install -y python3 python3-pip python3-venv gcc make git linux-headers-$(uname -r)
 ```
 
-Install kernel headers:
+### Step 3: Install BCC dependencies
 
 ```bash
-sudo apt install linux-headers-$(uname -r)
+sudo apt install -y bpfcc-tools python3-bpfcc linux-headers-$(uname -r)
 ```
 
-Install pytest:
+### Step 4: Install Pytest
 
 ```bash
-python3 -m pip install pytest
+sudo apt install -y python3-pytest
 ```
 
-BCC installation will be selected according to the Ubuntu version and kernel compatibility.
+## 6. Verify Installed Tools
 
-## 5. Environment Verification
+The following commands were used to verify the environment.
+
+### Check Python
 
 ```bash
 python3 --version
+```
+
+### Check GCC
+
+```bash
 gcc --version
+```
+
+### Check Git
+
+```bash
 git --version
+```
+
+### Check BCC
+
+```bash
+python3 -c "from bcc import BPF; print('BCC installed successfully')"
+```
+
+### Check Pytest
+
+```bash
+python3 -m pytest --version
+```
+
+### Check Linux Kernel
+
+```bash
 uname -r
 ```
 
-Verify BCC after installation:
+### Check Kernel Headers
 
 ```bash
-sudo python3 -c "from bcc import BPF; print('BCC is working')"
+python3 -c "import os; print(os.path.exists('/lib/modules/' + os.uname().release + '/build'))"
 ```
 
-## 6. Environment Details
+The kernel headers build path was verified successfully.
 
-The following information will be recorded after setup:
+## 7. Environment Verification Results
 
-- Ubuntu version:
-- Linux kernel version:
-- Python version:
-- GCC version:
-- BCC version:
-- pytest version:
+The following results were obtained during setup:
 
-## 7. Setup Status
+| Verification | Result |
+|---|---|
+| Python installation | Successful |
+| GCC installation | Successful |
+| Git installation | Successful |
+| BCC Python import | Successful |
+| Pytest installation | Successful |
+| Kernel headers | Available |
+| Kernel headers build path | Available |
 
-Installation and verification results will be updated as the environment setup progresses.
+## 8. Purpose of This Environment
+
+This Ubuntu environment will be used for:
+
+- Testing KernelGuard Linux monitoring functionality.
+- Performing file-write monitoring tests.
+- Testing process and PID isolation.
+- Performing safe network connection simulations.
+- Measuring monitoring latency.
+- Running regression and security tests.
+
+All security testing will be performed inside the isolated virtual machine using harmless test activities.
+
+## 9. Notes
+
+- Ubuntu runs inside VirtualBox, keeping the Linux testing environment separate from the Windows host.
+- The installed dependencies have been verified.
+- Actual eBPF program compilation and attachment will be verified after integration with the kernel and controller modules.
+- The environment will be used for Week 2, Week 3, and Week 4 testing activities.
+
+## 10. Conclusion
+
+The Ubuntu development and testing environment has been successfully prepared for the KernelGuard project. Required development tools, Python dependencies, BCC bindings, and matching Linux kernel headers have been installed and verified.
