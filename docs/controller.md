@@ -1,7 +1,8 @@
 # Controller (daemon) design
 
 Owner: Person 2. Code: `kernelguard/daemon.py`, `kernelguard/cgroup.py`,
-`kernelguard/events.py`, `kernelguard/bpf/kg_common.h`.
+`kernelguard/events.py`, `kernelguard/policy_maps.py`,
+`kernelguard/bpf/kg_common.h`.
 
 ## What the daemon does
 
@@ -28,11 +29,16 @@ inherit the cgroup, so the whole process tree is covered and nothing has to
 track forks. The cgroup is killed (`cgroup.kill`) and removed on exit, so
 leftover background processes cannot outlive the run.
 
-**pid mode.** In this mode the controller writes the target PID into
-`kg_target_pids`. A `sched_process_fork` tracepoint adds each child of a
-watched process, and `sched_process_exit` removes a process when it exits.
-Use this mode with `--pid` to attach to something that is already running,
-or on machines without cgroup v2.
+**pid mode.** The controller writes the target PID into `kg_target_pids`. A
+`sched_process_fork` tracepoint adds each descendant to `kg_child_pids`, and
+`sched_process_exit` removes a process once its last thread exits. Use this
+mode with `--pid` to attach to something that is already running, or on
+machines without cgroup v2.
+
+**PID namespaces.** In WSL and containers the kernel's PIDs differ from the
+ones Python sees. The daemon passes its namespace to the kernel, so
+`watch_pid()` takes the PID you see in `ps`. `pid` and `ppid` in events are the
+kernel's numbers, which match `ps` on a normal VM but not in WSL.
 
 ### No startup race
 
@@ -58,8 +64,11 @@ Maps:
 
 | Map              | Type                      | Written by | Meaning                                   |
 |------------------|---------------------------|------------|-------------------------------------------|
-| `kg_config`      | array[u64], 4 slots       | daemon     | mode, cgroup id, daemon pid, follow-forks |
-| `kg_target_pids` | hash u32 → u8             | daemon + fork tracepoint | watched tgids               |
+| `kg_config`      | array[u64], 9 slots       | daemon     | filter mode, daemon pid, policy defaults  |
+| `kg_target_pids` | hash u32 → u8             | daemon     | PIDs passed to `watch_pid()`              |
+| `kg_child_pids`  | hash u32 → u8             | kernel     | their descendants                         |
+| `kg_net4_deny`, `kg_net4_allow`, `kg_net6_deny`, `kg_net6_allow` | LPM trie | daemon | IP rules  |
+| `kg_path_deny`, `kg_path_allow` | LPM trie   | daemon     | path rules                                |
 | `kg_events`      | perf buffer               | kernel     | `struct kg_event`, 320 bytes              |
 | `kg_scratch`     | per-CPU array             | kernel     | builds events off the 512-byte stack      |
 
@@ -68,12 +77,37 @@ Maps:
 offsets. Changing one without the other breaks that test, so update both
 files together.
 
-### Week 3: policy maps (still to do, with Persons 1 and 3)
+The daemon pastes `kg_common.h` into the `.bpf.c` source before compiling,
+because bcc only expands `TRACEPOINT_PROBE` and map calls in the main file.
+Put hooks in `kernelguard.bpf.c`, not in another header.
 
-The daemon will load the parsed policy into kernel maps, for example
-`kg_deny_ipv4` (hash u32 → u8) and `kg_deny_path` (hash of path prefix
-hashes). Map names and key layouts are agreed with Person 1 before any code
-is written.
+### Policy
+
+`load_policy()` takes Person 3's `SecurityPolicy` and fills the rule maps. The
+rules match `check_ip()` and `check_path()`: deny wins over allow, then the
+section's default applies. With no policy loaded, everything is allowed.
+
+Hooks ask for a verdict and do not read the maps themselves:
+
+```c
+ev->action = kg_net4_verdict(daddr);   /* u32, network byte order       */
+ev->action = kg_net6_verdict(&daddr6); /* kernel pointer to 16 bytes    */
+ev->action = kg_path_verdict(ev->path);/* absolute, symlinks resolved   */
+```
+
+Each returns `KG_ACT_ALLOW` or `KG_ACT_BLOCK`. Returning `-EPERM` is up to the
+hook. `tests/kernel/verdict_hooks.bpf.c` is a working, log-only example.
+
+Notes for Person 1:
+
+- A kprobe or tracepoint cannot deny a call by returning `-EPERM`. Blocking
+  needs a BPF LSM hook (`bpf` must be listed in `/sys/kernel/security/lsm`),
+  a cgroup connect hook, or `bpf_override_return` on a kernel that allows it.
+- The path a program passes to a syscall can be relative, a symlink, or
+  unreadable at syscall entry (an empty `ev->path`). Do not base blocking on
+  it; resolve the path from the `struct file`.
+- `struct kg_event` has no IPv6 address field yet, so IPv6 connects are
+  reported with `daddr` 0.0.0.0.
 
 ## Library API (for the CLI)
 
@@ -81,6 +115,7 @@ is written.
 from kernelguard.daemon import KernelGuardDaemon
 
 with KernelGuardDaemon(on_event=handle) as kg:      # loads + installs signal handlers
+    kg.load_policy(SecurityPolicy.load("policy.json"))   # optional, before run_target
     exit_code = kg.run_target(["python3", "untrusted.py"], isolation="cgroup")
 ```
 
@@ -90,13 +125,14 @@ with KernelGuardDaemon(on_event=handle) as kg:      # loads + installs signal ha
 `str(ev)`.
 
 Other calls: `watch_pid`, `unwatch_pid`, `watched_pids`, `watch_cgroup`,
-`new_cgroup`, `spawn`, `wait_target`, `follow_pid`, `run_forever`, `stop`,
+`new_cgroup`, `load_policy`, `unload_policy`, `spawn`, `wait_target`, `follow_pid`, `run_forever`, `stop`,
 `cleanup`.
 
 ## Standalone use
 
 ```
 sudo python3 -m kernelguard.daemon -- python3 untrusted.py      # cgroup-isolated
+sudo python3 -m kernelguard.daemon --policy policy.json -- python3 untrusted.py
 sudo python3 -m kernelguard.daemon --isolation pid -- ./script.sh
 sudo python3 -m kernelguard.daemon --pid 1234                   # attach
 sudo python3 -m kernelguard.daemon --all --json                 # everything, JSON lines
@@ -107,10 +143,15 @@ sudo python3 -m kernelguard.daemon --all --json                 # everything, JS
 - A PID-mode target can escape tracing by asking another process (for
   example over D-Bus or `at`) to run code for it. cgroup mode limits this,
   but a root target can still move itself out of the cgroup.
-- `kg_target_pids` holds 10240 entries. A fork bomb in PID mode can fill it,
+- `kg_child_pids` holds 10240 entries. A fork bomb in PID mode can fill it,
   and children beyond that limit are not traced. cgroup mode has no such
   limit.
 - `kg_events` is a per-CPU perf buffer (64 pages per CPU). In bursts,
   events can be dropped, and the `on_lost` callback reports how many.
 - The cgroup id match is exact. If the target creates its own child cgroups,
   processes in them are not traced.
+- Policies hold up to 1024 kernel keys per map (a path rule uses two), and a
+  path rule can be at most 254 bytes long.
+- Path rules are resolved when the policy loads. A symlink changed later is
+  not followed.
+- The policy format has no rules for which programs may be executed.

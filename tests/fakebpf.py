@@ -2,12 +2,16 @@
 
 import ctypes as ct
 
+from kernelguard.policy_maps import RULE_MAPS
+
 
 class FakeTable(dict):
     """Dict keyed by plain ints, accepting ctypes keys/values like bcc does."""
 
     @staticmethod
     def _k(key):
+        if isinstance(key, ct.Structure):
+            return bytes(key)
         return key.value if hasattr(key, "value") else key
 
     def __setitem__(self, key, value):
@@ -30,11 +34,11 @@ class FakeTable(dict):
 class FakeBPF:
     instances = []
 
-    def __init__(self, src_file=None, cflags=None, text=None):
-        self.src_file = src_file
+    def __init__(self, text=None, cflags=None):
+        self.text = text
         self.cflags = cflags
         self.tables = {n: FakeTable() for n in
-                       ("kg_config", "kg_target_pids", "kg_events")}
+                       ("kg_config", "kg_target_pids", "kg_events", *RULE_MAPS)}
         self.pending = []  # raw event bytes delivered on the next poll
         self.polls = 0
         self.cleaned = 0

@@ -41,7 +41,9 @@ def cfg(kg, key):
 
 
 def test_load_sets_defaults(kg):
-    assert kg.bpf.src_file == d.DEFAULT_SOURCE
+    assert "sys_enter_execve" in kg.bpf.text
+    assert "struct kg_event {" in kg.bpf.text  # kg_common.h pasted in
+    assert '#include "kg_common.h"' not in kg.bpf.text
     assert f"-I{d.BPF_DIR}" in kg.bpf.cflags
     assert cfg(kg, d.CFG_SELF) == os.getpid()
     assert cfg(kg, d.CFG_MODE) == d.MODE_ALL
@@ -116,6 +118,21 @@ def test_context_manager_cleans_up_on_error(cgroot):
             bpf = k.bpf
             raise RuntimeError("boom")
     assert bpf.cleaned == 1
+
+
+def test_policy_load_replace_unload(kg):
+    def pol(deny):
+        return {"network": {"default": "deny", "allow": [], "deny": deny},
+                "filesystem": {"default": "allow", "allow": [], "deny": []}}
+    table = kg.bpf["kg_net4_deny"]
+    kg.load_policy(pol(["10.0.0.1", "10.0.0.2"]))
+    assert len(table) == 2
+    assert cfg(kg, d.CFG_POLICY) == cfg(kg, d.CFG_NET_DENY) == 1
+    assert cfg(kg, d.CFG_FS_DENY) == 0
+    kg.load_policy(pol(["10.0.0.2"]))
+    assert len(table) == 1
+    kg.unload_policy()
+    assert len(table) == 0 and cfg(kg, d.CFG_POLICY) == 0
 
 
 @posix_only

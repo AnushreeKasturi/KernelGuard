@@ -1,0 +1,53 @@
+/*
+ * Audit-only hooks for tests/test_kernel.py. They report what the loaded
+ * policy says about each connect and open, and block nothing.
+ */
+#include "kg_common.h"
+#include <net/sock.h>
+
+TRACEPOINT_PROBE(syscalls, sys_enter_execve)
+{
+    if (!kg_should_trace())
+        return 0;
+    struct kg_event *ev = kg_event_init(KG_EV_EXEC);
+    if (!ev)
+        return 0;
+    bpf_probe_read_user_str(&ev->path, sizeof(ev->path), args->filename);
+    kg_events.perf_submit(args, ev, sizeof(*ev));
+    return 0;
+}
+
+/* Uses the path as the program passed it, so tests open absolute paths. */
+TRACEPOINT_PROBE(syscalls, sys_enter_openat)
+{
+    if (!kg_should_trace())
+        return 0;
+    struct kg_event *ev = kg_event_init(KG_EV_WRITE);
+    if (!ev)
+        return 0;
+    bpf_probe_read_user_str(&ev->path, sizeof(ev->path), args->filename);
+    ev->action = kg_path_verdict(ev->path);
+    kg_events.perf_submit(args, ev, sizeof(*ev));
+    return 0;
+}
+
+int kprobe__tcp_connect(struct pt_regs *ctx, struct sock *sk)
+{
+    if (!kg_should_trace())
+        return 0;
+    struct kg_event *ev = kg_event_init(KG_EV_CONNECT);
+    if (!ev)
+        return 0;
+    /* Read explicitly: bcc does not rewrite sk-> after the inlined helpers. */
+    struct sock_common sc = {};
+    bpf_probe_read_kernel(&sc, offsetof(struct sock_common, skc_flags), sk);
+    ev->dport = ntohs(sc.skc_dport);
+    if (sc.skc_family == AF_INET6) {
+        ev->action = kg_net6_verdict(&sk->__sk_common.skc_v6_daddr);
+    } else {
+        ev->daddr = sc.skc_daddr;
+        ev->action = kg_net4_verdict(ev->daddr);
+    }
+    kg_events.perf_submit(ctx, ev, sizeof(*ev));
+    return 0;
+}
