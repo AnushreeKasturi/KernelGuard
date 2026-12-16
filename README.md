@@ -36,6 +36,9 @@ sudo python3 -m kernelguard.daemon --pid 1234
 sudo python3 -m kernelguard.daemon --all --json
 ```
 
+`sudo python3 demos/pid_scope.py` demonstrates PID and cgroup filtering; see
+[docs/mid_project_demo.md](docs/mid_project_demo.md) for a recorded run.
+
 See [docs/controller.md](docs/controller.md) for the design, the kernel
 contract and the library API.
 
