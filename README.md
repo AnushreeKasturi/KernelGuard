@@ -17,6 +17,7 @@ does (IDS) and can deny unauthorized calls with `-EPERM` (IPS).
 | `kernelguard/daemon.py`         | Person 2 | bcc loader, event reader, lifecycle         |
 | `kernelguard/cgroup.py`         | Person 2 | cgroup v2 isolation                         |
 | `kernelguard/events.py`         | Person 2 | event decoding                              |
+| `kernelguard/policy_maps.py`    | Person 2 | loads a policy into the kernel maps         |
 | `kernelguard/policy.py`, `cli.py` | Person 3 | policy engine and `kernelguard` CLI       |
 | `tests/`, `kernelguard.service` | Person 4 | audits, attack simulations, packaging       |
 
@@ -35,15 +36,22 @@ sudo python3 -m kernelguard.daemon --pid 1234
 sudo python3 -m kernelguard.daemon --all --json
 ```
 
+`sudo python3 demos/pid_scope.py` demonstrates PID and cgroup filtering; see
+[docs/mid_project_demo.md](docs/mid_project_demo.md) for a recorded run.
+
 See [docs/controller.md](docs/controller.md) for the design, the kernel
 contract and the library API.
 
 ## Tests
 
-The unit tests replace bcc with a fake, so they need neither root nor a real
-kernel:
+The unit tests replace bcc with a fake, so they need neither root nor bcc.
+`tests/test_kernel.py` loads the real eBPF programs and is skipped without
+both:
 
 ```
-python3 -m pip install pytest
-python3 -m pytest
+python3 -m pytest          # unit tests
+sudo python3 -m pytest     # everything (needs bcc, takes a few minutes)
 ```
+
+On WSL, run `sudo modprobe kheaders` first instead of installing
+`linux-headers`.
