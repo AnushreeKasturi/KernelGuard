@@ -53,4 +53,45 @@ Testing will be performed in the following stages:
 - Install Python, GCC, Git, BCC, and kernel headers.
 - Prepare the testing documentation.
 
+### Week 2 – Functional and Performance Testing
+- Develop file-write audit tests.
+- Measure monitoring latency.
+- Verify PID isolation.
+
+### Week 3 – Security Testing
+- Perform safe process execution simulations.
+- Test localhost network connections.
+- Perform harmless temporary-file write simulations.
+- Verify monitoring and policy responses.
+
+### Week 4 – Final Validation
+- Run regression tests.
+- Verify installation and service configuration.
+- Prepare the final security testing report.
+
+## 6. Safety Guidelines
+
+- Perform all tests inside the isolated Ubuntu virtual machine.
+- Use harmless test files and temporary directories.
+- Use localhost for network simulations.
+- Do not test against external systems without authorization.
+- Verify blocking behavior only after the enforcement mechanism is integrated.
+
+## 7. Test Results
+
+Actual test results will be recorded after the corresponding testing scripts are implemented and executed.
+
+| Test ID | Status |
+|---|---|
+| TC01 | Planned |
+| TC02 | Planned |
+| TC03 | Planned |
+| TC04 | Planned |
+| TC05 | Planned |
+| TC06 | Planned |
+| TC07 | Planned |
+
+## 8. Conclusion
+
+The tests folder provides the structure and documentation required for validating KernelGuard's monitoring, performance, and security functionality. Test scripts and execution results will be added as development progresses.
 
