@@ -1,1 +1,22 @@
 
+{
+    "network": {
+        "default": "deny",
+        "allow": [
+            "127.0.0.1",
+            "::1"
+        ],
+        "deny": []
+    },
+
+    "filesystem": {
+        "default": "allow",
+        "allow": [
+            "/tmp/safe"
+        ],
+        "deny": [
+            "/etc/shadow"
+        ]
+    }
+}
+
