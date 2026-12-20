@@ -20,19 +20,27 @@ class SecurityPolicy:
         try:
             with open(file_path, "r", encoding="utf-8") as file:
                 data = json.load(file)
+
         except FileNotFoundError as exc:
             raise PolicyError(
                 f"Policy file not found: {file_path}"
             ) from exc
+
         except json.JSONDecodeError as exc:
             raise PolicyError(
                 f"Invalid JSON: {exc}"
+            ) from exc
+
+        except OSError as exc:
+            raise PolicyError(
+                f"Unable to read policy file: {exc}"
             ) from exc
 
         return cls(data)
 
     def validate(self):
         """Validate policy structure and values."""
+
         if not isinstance(self.data, dict):
             raise PolicyError("Policy must be a JSON object")
 
@@ -58,20 +66,22 @@ class SecurityPolicy:
                 )
 
             for key in ("allow", "deny"):
-                if not isinstance(rules[key], list):
+                values = rules[key]
+
+                if not isinstance(values, list):
                     raise PolicyError(
                         f"{section}.{key} must be a list"
                     )
 
                 if not all(
                     isinstance(value, str) and value.strip()
-                    for value in rules[key]
+                    for value in values
                 ):
                     raise PolicyError(
                         f"{section}.{key} must contain non-empty strings"
                     )
 
-        # Validate IP addresses and network ranges
+        # Validate IP addresses and network ranges.
         for key in ("allow", "deny"):
             for value in self.data["network"][key]:
                 try:
@@ -81,19 +91,31 @@ class SecurityPolicy:
                         f"Invalid IP address or network: {value}"
                     ) from exc
 
+        # Validate filesystem paths.
+        for key in ("allow", "deny"):
+            for value in self.data["filesystem"][key]:
+                try:
+                    os.path.abspath(value)
+                except (OSError, ValueError) as exc:
+                    raise PolicyError(
+                        f"Invalid filesystem path: {value}"
+                    ) from exc
+
         return True
 
     def check_ip(self, address):
         """Return allow or deny for an IP address."""
+
         try:
             ip = ipaddress.ip_address(address)
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             raise PolicyError(
                 f"Invalid IP address: {address}"
             ) from exc
 
         rules = self.data["network"]
 
+        # Deny rules take priority.
         for value in rules["deny"]:
             if ip in ipaddress.ip_network(value, strict=False):
                 return "deny"
@@ -106,10 +128,20 @@ class SecurityPolicy:
 
     def check_path(self, path):
         """Return allow or deny for a filesystem path."""
-        target = os.path.realpath(os.path.abspath(path))
+
+        if not isinstance(path, (str, os.PathLike)):
+            raise PolicyError("Filesystem path must be a string or path-like value")
+
+        try:
+            target = os.path.realpath(os.path.abspath(path))
+        except (OSError, ValueError, TypeError) as exc:
+            raise PolicyError(
+                f"Invalid filesystem path: {path}"
+            ) from exc
+
         rules = self.data["filesystem"]
 
-        def matches(candidate, configured):
+        def matches(configured):
             base = os.path.realpath(os.path.abspath(configured))
 
             try:
@@ -119,13 +151,13 @@ class SecurityPolicy:
             except ValueError:
                 return False
 
+        # Deny rules take priority.
         for value in rules["deny"]:
-            if matches(target, value):
+            if matches(value):
                 return "deny"
 
         for value in rules["allow"]:
-            if matches(target, value):
+            if matches(value):
                 return "allow"
 
         return rules["default"]
-
