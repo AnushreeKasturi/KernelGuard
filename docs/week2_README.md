@@ -1,73 +1,184 @@
-# KernelGuard – Week 2 Tasks
+# KernelGuard – Week 2 Tasks and Progress
 ## Person 4: Packaging & Security QA
 
 ### 1. Overview
-Week 2 focuses on testing, benchmarking, security validation, regression testing, and packaging of the KernelGuard project.
 
-The main responsibility of Person 4 is to verify the system's behavior, identify issues, document test results, and ensure that the project is ready for demonstration.
+Week 2 focuses on testing, benchmarking, security validation, regression testing, policy integration, and packaging of the KernelGuard project.
 
-### 2. File Write Audit Testing
+The main responsibility of Person 4 is to verify system behaviour, identify issues, document test results, coordinate with team members, and prepare the project for demonstration.
+
+### 2. File-Write Audit Testing
+
+Planned activities:
 - Prepare a test to verify file-write event monitoring.
-- Use the `vfs_write` hook.
+- Verify the `vfs_write` hook.
 - Create temporary files and perform safe write operations.
-- Verify that KernelGuard captures WRITE events and the corresponding file paths.
+- Verify that KernelGuard captures WRITE events and corresponding file paths.
+
+**Current status:**
+- Person 1 shared an updated implementation containing a file-write monitoring hook.
+- The reviewed implementation is audit-only.
+- File-write blocking has not been verified.
+- Runtime QA testing is pending integration into the Person 4 working branch.
 
 ### 3. Network Audit Testing
+
+Planned activities:
 - Prepare a test to verify TCP connection monitoring.
-- Use the `tcp_connect` hook.
+- Verify the `tcp_connect` hook.
 - Test safe localhost connections.
-- Verify that KernelGuard captures CONNECT events.
+- Verify that KernelGuard captures CONNECT events and destination ports.
+
+**Current status:**
+- `tests/test_tcp_audit.py` has been created.
+- Python syntax validation completed successfully.
+- Runtime testing is pending integration of the TCP hook into the Person 4 working branch.
 
 ### 4. Latency Benchmarking
-- Measure the delay between event generation and event reception.
-- Record the number of captured events.
-- Track lost events.
-- Calculate median and maximum event delays.
+
+Activities completed:
+- Used `latency.py` to measure event-processing latency.
+- Recorded captured event counts.
+- Tracked lost events.
+- Calculated median and maximum latency.
+
+#### Observed Results
+
+| Run | Events Captured | Median Latency | Maximum Latency |
+|---|---:|---:|---:|
+| 1 | 181 | 0.265 ms | 1.623 ms |
+| 2 | 10 | 0.761 ms | 10.434 ms |
+| 3 | 47 | 0.301 ms | 0.977 ms |
+| 4 | 3 | 0.907 ms | 2.451 ms |
+
+**Observation:** Event counts varied across runs. Further investigation is required.
 
 ### 5. PID and Cgroup Isolation Testing
-- Verify PID-based process monitoring.
-- Verify cgroup-based process monitoring.
-- Check whether child processes are tracked.
-- Ensure unrelated processes are excluded from target logs.
+
+Activities performed:
+- Executed `demos/pid_scope.py`.
+- Checked PID-based process monitoring.
+- Checked cgroup-based process monitoring.
+- Verified exclusion of unrelated process events.
+
+**Observed results:**
+- Target process execution: PASS.
+- Background noise generation: PASS.
+- No foreign events in target log: PASS.
+- Every target program logged: FAIL.
+- No events lost: PASS.
+
+**Current status:** Missing target EXEC events remain under investigation with the controller and eBPF team members.
 
 ### 6. Regression Testing
-- Run the complete pytest test suite.
-- Verify existing functionality after code changes.
-- Identify and report test failures.
-- Retest after issues are fixed.
+
+Activities performed:
+- Executed an earlier full pytest test-suite run.
+- Recorded test failures and errors.
+- Identified BPF-related errors and missing EXEC events.
+
+**Earlier test results:**
+- Passed: 29
+- Failed: 1
+- Errors: 10
+- Warnings: 13
+
+**Current status:** Full regression testing must be repeated after integration and fixes.
 
 ### 7. Security Audit
+
+Planned activities:
 - Verify process isolation.
 - Review event filtering and policy handling.
 - Test safe and unauthorized operations where enforcement is implemented.
 - Document security limitations and findings.
 
+**Current findings:**
+- PID and cgroup isolation testing identified missing target EXEC events.
+- Policy unit tests passed.
+- Live kernel-level policy enforcement has not yet been verified.
+- File-write and network auditing require runtime integration testing.
+
 ### 8. Policy Enforcement Testing
-- Coordinate with Person 3.
-- Test filesystem and network policies.
-- Verify allowed and denied operations.
-- Record actual enforcement results.
+
+Coordination with Person 3 was carried out to review policy implementation and prepare QA.
+
+#### Policy Test Results
+
+The following test modules were executed in a separate Ubuntu QA worktree using Person 3's code (commit `bab60a3`):
+
+- `tests/test_policy.py`
+- `tests/test_policy_validation.py`
+- `tests/test_policy_maps.py`
+- `tests/test_week2_cli.py`
+- `tests/test_policy_matching.py`
+
+**Result: 52 passed in 0.215 seconds.**
+
+Coverage included:
+- IPv4 and IPv6 network rule generation.
+- Filesystem path rules and directory boundaries.
+- Policy validation.
+- Kernel policy-map key layout.
+- CLI policy loading and validation.
+- CIDR and directory matching.
+- DENY priority over ALLOW.
+- Default policy behaviour.
+
+#### Source Inspection
+
+The following components were identified:
+- `kernelguard/policy_maps.py`: `compile_policy()` and `make_key()`.
+- `kernelguard/daemon.py`: `load_policy()` and policy-map insertion.
+- `kernelguard/bpf/kg_common.h`: network and filesystem policy maps and verdict lookup functions.
+
+**Current status:**
+- Policy unit tests: PASS.
+- Source-level integration: reviewed.
+- Runtime policy-map insertion and removal: pending verification.
+- Actual network and filesystem ALLOW/DENY enforcement: pending verification.
 
 ### 9. Systemd Packaging
+
+Planned activities:
 - Prepare and verify the systemd service configuration.
 - Check service startup, shutdown, and status.
 - Document installation and execution steps.
 
-### 10. Documentation and Final Reports
-Prepare and update:
-- `tests/file_write_audit.py`
-- `tests/network_audit.py`
-- `tests/regression_report.md`
-- `docs/qa_report.md`
-- `docs/security_audit.md`
+**Current status:** Packaging verification remains to be completed and documented.
+
+### 10. Documentation and Test Files
+
+Person 4 maintains the following QA documents and test files:
+
+| File | Current status |
+|---|---|
+| `tests/test_tcp_audit.py` | Created; syntax-checked; runtime pending |
+| `tests/test_file_write_audit.py` | Pending hook integration |
+| `tests/regression_report.md` | Existing regression documentation; update after rerun |
+| `docs/qa_report.md` | Updated and pushed |
+| `tests/policy_qa_report.md` | Updated with 52 passing policy tests and pushed |
+| `docs/security_audit.md` | Security findings documentation to be completed |
+| `latency.py` | Benchmark results recorded |
 
 ### 11. Team Coordination
-- Person 1: eBPF hooks for file-write and network monitoring.
-- Person 2: Daemon, event capture, and process isolation.
-- Person 3: Policy implementation and CLI.
-- Person 4: Testing, benchmarking, security QA, packaging, and documentation.
+
+- **Person 1:** eBPF hooks for file-write and network monitoring.
+- **Person 2:** Daemon, event capture, and process isolation.
+- **Person 3:** Policy implementation and CLI.
+- **Person 4:** Testing, benchmarking, security QA, packaging, and documentation.
+
+Testing that depends on unfinished modules will be performed after the responsible team members complete and integrate their implementations.
 
 ### 12. Expected Outcome
-Complete the planned QA activities, document verified results, identify remaining issues, and prepare KernelGuard for final review and demonstration.
 
-**Note:** Testing activities that depend on unfinished modules will be performed after the responsible team members complete and push their implementations.
+The objective is to:
+- Complete planned QA activities.
+- Verify event monitoring and process isolation.
+- Validate policy behaviour and enforcement.
+- Test file-write and network auditing.
+- Complete regression and packaging verification.
+- Document verified results, limitations, and remaining issues.
+- Prepare KernelGuard for final review and demonstration.
+
+**Overall status:** Week 2 QA activities are in progress. Policy unit testing and documentation updates have been completed. Several runtime integration and regression checks remain pending.
