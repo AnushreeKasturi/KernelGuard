@@ -3,117 +3,94 @@
 
 ## 1. Overview
 
-KernelGuard provides a command-line interface (CLI) to interact
-with the runtime security sandbox.
+KernelGuard provides a command-line interface to execute applications under runtime security monitoring.
 
 The CLI allows users to:
-- Start monitoring an application.
-- Apply security policies.
-- Configure network restrictions.
-- Configure filesystem restrictions.
-- View security events and alerts.
+- Run Python scripts under monitoring.
+- Load JSON security policies.
+- Configure network and filesystem policy reporting.
+- View security events and policy decisions.
 
-## 2. Installation and Setup
+## 2. Setup
 
-Clone the KernelGuard repository:
+Run commands from the repository root.
 
-```bash
-git clone <repository-url>
-cd KernelGuard
-```
-
-Install the required dependencies according to the project
-requirements.
-
-Run commands from the project root.
+Install the required dependencies according to the project requirements.
 
 ## 3. General Help
 
-Display the available commands:
-
 ```bash
-py -m kernelguard.cli --help
-```
-
-Display help for a specific command:
-
-```bash
-py -m kernelguard.cli run --help
+python3 -m kernelguard.cli --help
+python3 -m kernelguard.cli run --help
 ```
 
 ## 4. Run Command
 
-The `run` command is used to execute an application under
-KernelGuard monitoring.
-
-### Basic syntax
+Basic syntax:
 
 ```bash
-py -m kernelguard.cli run <script>
+python3 -m kernelguard.cli run <script>
 ```
 
 Example:
 
 ```bash
-py -m kernelguard.cli run untrusted.py
+python3 -m kernelguard.cli run untrusted.py
 ```
 
-### Run with network restrictions
+### Network policy reporting
 
 ```bash
-py -m kernelguard.cli run untrusted.py --block-network
+python3 -m kernelguard.cli run untrusted.py --block-network
 ```
 
-This requests network restrictions for the monitored application.
+When no custom policy is supplied, this flag loads the default network-deny policy:
 
-### Run with a security policy
+`policies/block_all_network.json`
+
+The CLI reports policy decisions. It does not guarantee that network operations are actually blocked.
+
+### Run with a custom policy
 
 ```bash
-py -m kernelguard.cli run untrusted.py --policy policies/allow-only-localhost.json
+python3 -m kernelguard.cli run untrusted.py --policy policies/allow_only_localhost.json
 ```
 
-This loads the specified JSON policy file.
+### Filesystem policy reporting
+
+```bash
+python3 -m kernelguard.cli run untrusted.py --policy policies/allow_only_localhost.json --block-filesystem
+```
+
+Filesystem decisions depend on the supplied policy.
 
 ## 5. Policy Files
 
-KernelGuard supports JSON-based security policies.
-
-Available examples:
-
 | Policy file | Purpose |
 |---|---|
-| `allow-only-localhost.json` | Allows localhost and denies other network access by default |
-| `block-all-network.json` | Denies network access by default |
+| `allow_only_localhost.json` | Allows localhost and denies other network access by default |
+| `block_all_network.json` | Denies network access by default |
 
-Example:
-
-```bash
-py -m kernelguard.cli run untrusted.py --policy policies/block-all-network.json
-```
+Policies support network and filesystem rules.
 
 ## 6. Security Events
 
-During monitoring, KernelGuard can report security events.
+KernelGuard reports runtime events and policy decisions.
 
-Event statuses may include:
+The CLI uses colored terminal output:
+- `BLOCK`: A policy decision indicates that an operation should be denied.
+- `EVENT`: A monitored event was detected.
 
-- `BLOCKED`: An operation was blocked.
-- `EVENT`: A security-related event was detected.
-
-The CLI uses colored terminal output to improve readability.
+**Important:** A reported `BLOCK` decision does not necessarily mean the operation was prevented. Actual kernel-level enforcement requires support in the eBPF hooks.
 
 ## 7. Error Handling
 
-The CLI should handle errors such as:
-
+The CLI handles errors such as:
 - Missing script files.
-- Invalid command-line arguments.
 - Missing policy files.
 - Invalid JSON policies.
 - Policy validation failures.
 - Daemon startup failures.
-
-Error messages should explain the problem clearly.
 
 ## 8. Command Summary
 
@@ -121,23 +98,17 @@ Error messages should explain the problem clearly.
 |---|---|
 | `--help` | Display CLI help |
 | `run <script>` | Run a script under monitoring |
-| `run --policy <file>` | Apply a JSON security policy |
-| `run --block-network` | Request network restrictions |
+| `--policy <file>` | Load a JSON security policy |
+| `--block-network` | Enable default network-deny policy reporting |
+| `--block-filesystem` | Request filesystem policy reporting |
+| `--isolation cgroup` | Use cgroup isolation |
+| `--isolation pid` | Use PID isolation |
 
 ## 9. Important Notes
 
 - Run commands from the repository root.
-- Use valid Python scripts as input.
-- Provide the correct policy file path.
-- Ensure required daemon dependencies are installed.
-- Actual security enforcement depends on successful integration
-  with the daemon and eBPF components.
+- Use valid Python scripts.
+- Provide valid JSON policy files.
+- Ensure Linux and required eBPF dependencies are available.
+- Policy decisions are reported; actual blocking requires kernel enforcement support.
 
-## 10. Summary
-
-The KernelGuard CLI provides an interface for launching
-applications under runtime security monitoring and configuring
-security policies.
-
-It connects policy configuration with the runtime monitoring
-components of the KernelGuard project.
