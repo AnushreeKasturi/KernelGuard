@@ -136,6 +136,38 @@ sudo python3 -m kernelguard.daemon --policy policy.json -- python3 untrusted.py
 sudo python3 -m kernelguard.daemon --isolation pid -- ./script.sh
 sudo python3 -m kernelguard.daemon --pid 1234                   # attach
 sudo python3 -m kernelguard.daemon --all --json                 # everything, JSON lines
+sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh
+sudo python3 -m kernelguard.daemon -q --log-file run.jsonl --pid 1234   # file only
+```
+
+### Saving events to a file
+
+`--log-file FILE` appends every event to FILE as JSON lines, one
+`Event.to_json()` object per line, while events still print to the
+terminal. Add `-q` to stop the terminal output. To read the file back:
+
+```python
+import json
+events = [json.loads(line) for line in open("run.jsonl")]
+blocked = [e for e in events if e["action"] == "BLOCK"]
+```
+
+The daemon runs as root, so the file is opened carefully (`kernelguard/eventlog.py`):
+
+- A new file is created with mode 0600, because events contain paths and command names.
+- The daemon won't write through a symlink, so a user can't point the log at a file such as `/etc/shadow`.
+- Only regular files are accepted, not FIFOs or devices.
+- An existing file is appended to, never overwritten.
+- Each event is flushed as soon as it's written, so killing the daemon leaves only complete lines.
+
+If the file can't be opened, the daemon exits with status 1 before it loads any eBPF programs.
+
+Library users get the same behaviour by passing an `EventLog` as the event callback:
+
+```python
+from kernelguard.eventlog import EventLog
+with EventLog("run.jsonl") as log, KernelGuardDaemon(on_event=log) as kg:
+    kg.run_target(["python3", "untrusted.py"])
 ```
 
 ## Known limitations
