@@ -1,0 +1,12 @@
+{
+    "network": {
+        "default": "deny",
+        "allow": [],
+        "deny": []
+    },
+    "filesystem": {
+        "default": "allow",
+        "allow": [],
+        "deny": []
+    }
+}
