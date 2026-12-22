@@ -7,12 +7,19 @@ from .daemon import KernelGuardDaemon, DaemonError
 from .policy import SecurityPolicy, PolicyError
 
 
-# ANSI terminal colors (no external package required)
+# ANSI terminal colors
 RED = "\033[91m"
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
 CYAN = "\033[96m"
 RESET = "\033[0m"
+
+# Default network-deny policy
+DEFAULT_NETWORK_POLICY = (
+    Path(__file__).resolve().parent.parent
+    / "policies"
+    / "block-all-network.json"
+)
 
 
 def display_event(event):
@@ -21,7 +28,7 @@ def display_event(event):
 
     if "BLOCK" in action:
         color = RED
-        label = "BLOCKED"
+        label = "BLOCK"
     else:
         color = GREEN
         label = "EVENT"
@@ -58,13 +65,13 @@ def create_parser():
     run_parser.add_argument(
         "--block-network",
         action="store_true",
-        help="Request network blocking"
+        help="Report network access according to a deny-network policy"
     )
 
     run_parser.add_argument(
         "--block-filesystem",
         action="store_true",
-        help="Request filesystem blocking"
+        help="Request filesystem policy reporting"
     )
 
     run_parser.add_argument(
@@ -87,19 +94,31 @@ def run_script(args):
         )
         return 1
 
-    if args.policy:
+    # Select and load the policy
+    policy_path = args.policy
+
+    if not policy_path and args.block_network:
+        policy_path = str(DEFAULT_NETWORK_POLICY)
+
+    policy = None
+
+    if policy_path:
         try:
-            policy = SecurityPolicy.load(args.policy)
+            policy = SecurityPolicy.load(policy_path)
             print(f"{GREEN}[OK] Policy loaded and validated{RESET}")
-        except PolicyError as exc:
-            print(f"{RED}[POLICY ERROR] {exc}{RESET}", file=sys.stderr)
+
+        except (PolicyError, OSError) as exc:
+            print(
+                f"{RED}[POLICY ERROR] {exc}{RESET}",
+                file=sys.stderr
+            )
             return 1
 
     if args.block_network or args.block_filesystem:
         print(
-            f"{YELLOW}[NOTICE] Blocking flags accepted. "
-            "Kernel enforcement requires policy-map integration "
-            "with the daemon and eBPF code.{RESET}"
+            f"{YELLOW}[NOTICE] Policy decisions will be reported. "
+            "Actual kernel-level blocking requires enforcement "
+            "support from the eBPF hooks.{RESET}"
         )
 
     command = [sys.executable, str(script.resolve())]
@@ -108,6 +127,12 @@ def run_script(args):
         print(f"{CYAN}[INFO] Starting KernelGuard...{RESET}")
 
         with KernelGuardDaemon(on_event=display_event) as daemon:
+
+            # Load policy rules into the kernel maps
+            if policy is not None:
+                daemon.load_policy(policy)
+
+            # Execute the target script
             exit_code = daemon.run_target(
                 command,
                 isolation=args.isolation
@@ -117,7 +142,8 @@ def run_script(args):
             print(f"{GREEN}[OK] Script completed{RESET}")
         else:
             print(
-                f"{YELLOW}[ALERT] Script exited with code {exit_code}{RESET}"
+                f"{YELLOW}[ALERT] Script exited with code "
+                f"{exit_code}{RESET}"
             )
 
         return exit_code
@@ -139,4 +165,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-
