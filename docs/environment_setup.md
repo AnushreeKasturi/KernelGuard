@@ -1,11 +1,10 @@
-
 # KernelGuard – Linux Environment Setup Guide
 
 ## 1. Introduction
 
 This document describes the Linux development and testing environment prepared for the KernelGuard project.
 
-KernelGuard is a Linux-based security monitoring tool that uses eBPF and BCC to monitor process activities, file operations, and network connections.
+KernelGuard is a Linux-based security monitoring and protection tool that uses eBPF and BCC to monitor process activities, file operations, and network connections.
 
 The testing environment is configured using Ubuntu running inside Oracle VirtualBox.
 
@@ -19,8 +18,8 @@ The testing environment is configured using Ubuntu running inside Oracle Virtual
 | GCC | 13.3.0 |
 | Git | 2.43.0 |
 | Pytest | 7.4.4 |
-| BCC | Installed and verified |
-| Linux Kernel Headers | Installed |
+| BCC | 0.29.1 |
+| Linux Kernel Headers | Installed and verified |
 
 ## 3. Virtual Machine Configuration
 
@@ -115,6 +114,12 @@ python3 -m pytest --version
 uname -r
 ```
 
+### Check BCC package version
+
+```bash
+dpkg -l | grep -E 'bpfcc|libbpfcc'
+```
+
 ### Check Kernel Headers
 
 ```bash
@@ -125,7 +130,7 @@ The kernel headers build path was verified successfully.
 
 ## 7. Environment Verification Results
 
-The following results were obtained during setup:
+The following results were obtained during environment setup:
 
 | Verification | Result |
 |---|---|
@@ -139,24 +144,34 @@ The following results were obtained during setup:
 
 ## 8. Purpose of This Environment
 
-This Ubuntu environment will be used for:
+This Ubuntu environment is used for:
 
 - Testing KernelGuard Linux monitoring functionality.
 - Performing file-write monitoring tests.
 - Testing process and PID isolation.
 - Performing safe network connection simulations.
-- Measuring monitoring latency.
+- Measuring event-processing latency.
 - Running regression and security tests.
+- Testing policy integration and kernel-level enforcement.
 
-All security testing will be performed inside the isolated virtual machine using harmless test activities.
+All security testing is performed inside the isolated virtual machine using harmless test activities.
 
-## 9. Notes
+## 9. Environment Limitations and Testing Notes
 
 - Ubuntu runs inside VirtualBox, keeping the Linux testing environment separate from the Windows host.
-- The installed dependencies have been verified.
-- Actual eBPF program compilation and attachment will be verified after integration with the kernel and controller modules.
-- The environment will be used for Week 2, Week 3, and Week 4 testing activities.
+- The installed development tools, BCC bindings, and kernel headers have been verified.
+- Root privileges are required for real-kernel eBPF testing.
+- Successful dependency installation does not guarantee successful compilation or attachment of every eBPF program.
+- Previous KernelGuard regression testing identified BPF compilation/loading errors that require further investigation.
+- Actual eBPF program compilation, attachment, and runtime behaviour must be verified after integration of the kernel hooks and controller modules.
+- Runtime results may depend on kernel configuration, available kernel symbols, and BCC compatibility.
 
 ## 10. Conclusion
 
-The Ubuntu development and testing environment has been successfully prepared for the KernelGuard project. Required development tools, Python dependencies, BCC bindings, and matching Linux kernel headers have been installed and verified.
+The Ubuntu development and testing environment has been prepared for the KernelGuard project.
+
+Python, GCC, Git, Pytest, BCC bindings, and matching Linux kernel headers have been installed and verified.
+
+The environment provides the required foundation for Week 2 functional testing, Week 3 security testing, and Week 4 integration and regression testing.
+
+Successful eBPF compilation, attachment, and runtime enforcement remain separate verification activities.
