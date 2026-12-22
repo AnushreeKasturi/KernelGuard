@@ -1,11 +1,13 @@
-
 # KernelGuard – Testing Documentation
 
 ## 1. Introduction
 
-This folder contains testing scripts, test cases, and validation documents for the KernelGuard project.
+This folder contains testing scripts, test cases, and validation
+documents for the KernelGuard project.
 
-The main purpose of testing is to verify that KernelGuard correctly monitors process activities, file operations, and network connections in a Linux environment.
+The purpose of testing is to verify process monitoring, file-write
+auditing, network connection monitoring, PID isolation, policy
+handling, and performance in a Linux environment.
 
 ## 2. Testing Environment
 
@@ -17,22 +19,23 @@ Testing is performed using Ubuntu 24.04 LTS inside Oracle VirtualBox.
 | Linux Kernel | 7.0.0-44-generic |
 | Python | 3.12.3 |
 | GCC | 13.3.0 |
-| BCC | Installed |
+| Clang | 18.1.3 |
+| BCC | 0.29.1 |
 | Pytest | 7.4.4 |
 
 ## 3. Testing Objectives
 
 The testing activities focus on:
 
-- Verifying file-write monitoring.
-- Checking process execution monitoring.
-- Testing network connection monitoring.
+- Verifying process execution monitoring.
+- Checking file-write audit events.
+- Testing network connection audit events.
 - Verifying PID-based process isolation.
 - Measuring monitoring latency.
-- Checking security alerts and event logs.
+- Validating policy configuration and matching.
 - Performing regression testing.
 
-## 4. Planned Test Cases
+## 4. Test Cases
 
 | Test ID | Test Description | Expected Result |
 |---|---|---|
@@ -41,57 +44,83 @@ The testing activities focus on:
 | TC03 | Network connection monitoring | Outbound connection attempts should be detected. |
 | TC04 | PID isolation | Events from unrelated processes should be filtered. |
 | TC05 | Latency benchmark | Monitoring response time should be measured. |
-| TC06 | Unauthorized execution simulation | The configured policy response should be verified. |
+| TC06 | Policy validation and enforcement | Policy rules should be validated and enforcement verified. |
 | TC07 | Regression testing | Existing functionality should continue working correctly. |
 
 ## 5. Testing Approach
 
-Testing will be performed in the following stages:
-
 ### Week 1 – Environment Setup
-- Prepare Ubuntu Linux environment.
-- Install Python, GCC, Git, BCC, and kernel headers.
-- Prepare the testing documentation.
 
-### Week 2 – Functional and Performance Testing
-- Develop file-write audit tests.
-- Measure monitoring latency.
-- Verify PID isolation.
+- Prepared the Ubuntu Linux environment.
+- Installed and verified Python, GCC, Git, BCC, and kernel headers.
+- Prepared environment and testing documentation.
+
+### Week 2 – Functional and Performance QA
+
+- Executed policy-related unit tests.
+- Verified PID and cgroup isolation behaviour.
+- Ran latency benchmarks and recorded event-loss information.
+- Prepared TCP audit QA tests.
+- Investigated eBPF compilation issues.
 
 ### Week 3 – Security Testing
-- Perform safe process execution simulations.
-- Test localhost network connections.
-- Perform harmless temporary-file write simulations.
-- Verify monitoring and policy responses.
+
+Planned activities include:
+
+- Verify process execution monitoring.
+- Test TCP connection audit events.
+- Test regular-file write audit events.
+- Verify policy enforcement after integration.
+- Perform safe temporary-file and localhost simulations.
 
 ### Week 4 – Final Validation
-- Run regression tests.
+
+- Run the complete regression suite.
 - Verify installation and service configuration.
+- Complete remaining runtime QA.
 - Prepare the final security testing report.
 
 ## 6. Safety Guidelines
 
-- Perform all tests inside the isolated Ubuntu virtual machine.
+- Perform tests inside the isolated Ubuntu virtual machine.
 - Use harmless test files and temporary directories.
 - Use localhost for network simulations.
 - Do not test against external systems without authorization.
-- Verify blocking behavior only after the enforcement mechanism is integrated.
+- Verify blocking behaviour only after the enforcement mechanism
+  is integrated and available for testing.
 
-## 7. Test Results
+## 7. Test Results and Current Status
 
-Actual test results will be recorded after the corresponding testing scripts are implemented and executed.
+| Test ID | Status | Notes |
+|---|---|---|
+| TC01 | Pending | File-write runtime verification awaits hook integration and successful BPF loading. |
+| TC02 | Pending verification | Process execution event capture requires further runtime verification. |
+| TC03 | Pending | TCP audit runtime verification awaits hook integration and successful BPF loading. |
+| TC04 | Partially tested | PID and cgroup isolation QA performed; further regression verification remains. |
+| TC05 | Tested | Latency measurements completed; results documented in the QA report. |
+| TC06 | Partially tested | 52 policy-related unit tests passed on Ubuntu; live kernel enforcement remains pending. |
+| TC07 | Partially tested | Regression testing performed; kernel-related failures and errors remain unresolved. |
 
-| Test ID | Status |
-|---|---|
-| TC01 | Planned |
-| TC02 | Planned |
-| TC03 | Planned |
-| TC04 | Planned |
-| TC05 | Planned |
-| TC06 | Planned |
-| TC07 | Planned |
+### Important QA Limitations
+
+- The complete KernelGuard eBPF program has encountered compilation
+  and loading failures.
+- Person 1's reviewed TCP and file-write hook changes have not yet
+  been integrated into the Person 4 branch.
+- The file-write hook reviewed in Person 1's branch is audit-only;
+  actual write blocking has not been verified.
+- Runtime policy enforcement remains pending integration and testing.
+- Final regression validation is still required.
 
 ## 8. Conclusion
 
-The tests folder provides the structure and documentation required for validating KernelGuard's monitoring, performance, and security functionality. Test scripts and execution results will be added as development progresses.
+The tests folder contains the QA documentation and test preparation
+for KernelGuard's monitoring, policy, and performance functionality.
 
+Policy unit testing, isolation checks, and latency measurements
+have been performed. TCP and file-write runtime verification,
+complete eBPF loading, policy enforcement, and final regression
+testing remain pending.
+
+Test results will be updated as the remaining integration and
+runtime verification activities are completed.
