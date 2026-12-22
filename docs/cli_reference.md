@@ -13,9 +13,7 @@ The CLI allows users to:
 
 ## 2. Setup
 
-Run commands from the repository root.
-
-Install the required dependencies according to the project requirements.
+Run commands from the repository root and install the required dependencies.
 
 ## 3. General Help
 
@@ -58,11 +56,11 @@ python3 -m kernelguard.cli run untrusted.py --policy policies/allow_only_localho
 
 ### Filesystem policy reporting
 
+Filesystem reporting uses the rules in the supplied JSON policy.
+
 ```bash
 python3 -m kernelguard.cli run untrusted.py --policy policies/allow_only_localhost.json --block-filesystem
 ```
-
-Filesystem decisions depend on the supplied policy.
 
 ## 5. Policy Files
 
@@ -70,8 +68,6 @@ Filesystem decisions depend on the supplied policy.
 |---|---|
 | `allow_only_localhost.json` | Allows localhost and denies other network access by default |
 | `block_all_network.json` | Denies network access by default |
-
-Policies support network and filesystem rules.
 
 ## 6. Security Events
 
@@ -111,4 +107,3 @@ The CLI handles errors such as:
 - Provide valid JSON policy files.
 - Ensure Linux and required eBPF dependencies are available.
 - Policy decisions are reported; actual blocking requires kernel enforcement support.
-

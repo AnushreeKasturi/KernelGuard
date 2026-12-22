@@ -18,7 +18,7 @@ RESET = "\033[0m"
 DEFAULT_NETWORK_POLICY = (
     Path(__file__).resolve().parent.parent
     / "policies"
-    / "block-all-network.json"
+    / "block_all_network.json"
 )
 
 
