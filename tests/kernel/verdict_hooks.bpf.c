@@ -5,14 +5,22 @@
 #include "kg_common.h"
 #include <net/sock.h>
 
-TRACEPOINT_PROBE(syscalls, sys_enter_execve)
+/*
+ * Log successful execs. sched_process_exec fires once the new program is
+ * loaded, and its filename is in kernel memory, so it can always be read.
+ * Reading the user-space filename at sys_enter_execve can fail when that page
+ * is not in memory yet, which drops the path from the event.
+ */
+TRACEPOINT_PROBE(sched, sched_process_exec)
 {
     if (!kg_should_trace())
         return 0;
+
     struct kg_event *ev = kg_event_init(KG_EV_EXEC);
     if (!ev)
         return 0;
-    bpf_probe_read_user_str(&ev->path, sizeof(ev->path), args->filename);
+
+    TP_DATA_LOC_READ_STR(&ev->path, filename, sizeof(ev->path));
     kg_events.perf_submit(args, ev, sizeof(*ev));
     return 0;
 }

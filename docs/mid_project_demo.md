@@ -13,14 +13,19 @@ moment twice, once system-wide and once scoped to the target, then compares
 them. It does this in PID mode and in cgroup mode, and exits with 1 if any
 check fails. With the filter disabled, "no foreign events" fails as expected.
 
-`EXEC` lines record attempts to start a program, so one that does not exist is
-logged too. The hook is still the placeholder `execve` hook, so file writes
-and network connections are not covered here.
+`EXEC` lines record programs that started successfully. They come from the
+`sched_process_exec` tracepoint, which reads the program path from kernel
+memory. An earlier version read it at `sys_enter_execve`, where the read can
+fail and leave the path empty. If "every event has a program path" fails,
+that problem is back.
+
+The hook is still the placeholder exec hook, so file writes and network
+connections are not covered here.
 
 ## Recorded run
 
-2026-12-16, WSL2, compiler warnings left out. Still to be repeated on the
-project VM.
+2026-12-22, WSL2, compiler warnings left out. Still to be repeated on the
+project VM (kernel 7.0), where the previous version missed some programs.
 
 ```
 Kernel 6.6.87.2-microsoft-standard-WSL2
@@ -28,34 +33,36 @@ Kernel 6.6.87.2-microsoft-standard-WSL2
 === pid isolation ===
 System-wide: 95 programs started, 42 of them by the background noise
 KernelGuard log for the target: 9 events
-  04:42:13.302 ALLOW EXEC    pid=1416 ppid=1387 comm=python3 /tmp/kg-demo-6jj60wg_/target-main
-  04:42:13.307 ALLOW EXEC    pid=1419 ppid=1416 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:13.310 ALLOW EXEC    pid=1420 ppid=1416 comm=target-main /usr/bin/sleep
-  04:42:13.613 ALLOW EXEC    pid=1441 ppid=1416 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:13.616 ALLOW EXEC    pid=1442 ppid=1416 comm=target-main /usr/bin/sleep
-  04:42:13.921 ALLOW EXEC    pid=1465 ppid=1416 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:13.925 ALLOW EXEC    pid=1468 ppid=1416 comm=target-main /usr/bin/sleep
-  04:42:14.228 ALLOW EXEC    pid=1489 ppid=1416 comm=target-main /bin/sh
-  04:42:14.230 ALLOW EXEC    pid=1490 ppid=1489 comm=sh /tmp/kg-demo-6jj60wg_/target-grandchild
+  13:29:25.507 ALLOW EXEC    pid=1350 ppid=1330 comm=target-main /tmp/kg-demo-2e5lmrun/target-main
+  13:29:25.510 ALLOW EXEC    pid=1352 ppid=1350 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:25.513 ALLOW EXEC    pid=1353 ppid=1350 comm=sleep /usr/bin/sleep
+  13:29:25.816 ALLOW EXEC    pid=1374 ppid=1350 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:25.820 ALLOW EXEC    pid=1377 ppid=1350 comm=sleep /usr/bin/sleep
+  13:29:26.123 ALLOW EXEC    pid=1396 ppid=1350 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:26.126 ALLOW EXEC    pid=1397 ppid=1350 comm=sleep /usr/bin/sleep
+  13:29:26.429 ALLOW EXEC    pid=1422 ppid=1350 comm=sh /bin/sh
+  13:29:26.432 ALLOW EXEC    pid=1423 ppid=1422 comm=target-grandchi /tmp/kg-demo-2e5lmrun/target-grandchild
   [PASS] target ran normally
+  [PASS] every event has a program path
   [PASS] background noise really was running
   [PASS] no foreign events in the target's log
   [PASS] every program the target ran was logged
   [PASS] no events lost
 
 === cgroup isolation ===
-System-wide: 103 programs started, 46 of them by the background noise
+System-wide: 99 programs started, 44 of them by the background noise
 KernelGuard log for the target: 9 events
-  04:42:22.476 ALLOW EXEC    pid=1536 ppid=1387 comm=python3 /tmp/kg-demo-6jj60wg_/target-main
-  04:42:22.483 ALLOW EXEC    pid=1541 ppid=1536 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:22.487 ALLOW EXEC    pid=1542 ppid=1536 comm=target-main /usr/bin/sleep
-  04:42:22.789 ALLOW EXEC    pid=1563 ppid=1536 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:22.792 ALLOW EXEC    pid=1564 ppid=1536 comm=target-main /usr/bin/sleep
-  04:42:23.095 ALLOW EXEC    pid=1589 ppid=1536 comm=target-main /tmp/kg-demo-6jj60wg_/target-step
-  04:42:23.098 ALLOW EXEC    pid=1590 ppid=1536 comm=target-main /usr/bin/sleep
-  04:42:23.401 ALLOW EXEC    pid=1611 ppid=1536 comm=target-main /bin/sh
-  04:42:23.405 ALLOW EXEC    pid=1612 ppid=1611 comm=sh /tmp/kg-demo-6jj60wg_/target-grandchild
+  13:29:33.120 ALLOW EXEC    pid=1459 ppid=1330 comm=target-main /tmp/kg-demo-2e5lmrun/target-main
+  13:29:33.123 ALLOW EXEC    pid=1461 ppid=1459 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:33.125 ALLOW EXEC    pid=1462 ppid=1459 comm=sleep /usr/bin/sleep
+  13:29:33.427 ALLOW EXEC    pid=1487 ppid=1459 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:33.429 ALLOW EXEC    pid=1488 ppid=1459 comm=sleep /usr/bin/sleep
+  13:29:33.732 ALLOW EXEC    pid=1509 ppid=1459 comm=target-step /tmp/kg-demo-2e5lmrun/target-step
+  13:29:33.735 ALLOW EXEC    pid=1510 ppid=1459 comm=sleep /usr/bin/sleep
+  13:29:34.037 ALLOW EXEC    pid=1534 ppid=1459 comm=sh /bin/sh
+  13:29:34.040 ALLOW EXEC    pid=1536 ppid=1534 comm=target-grandchi /tmp/kg-demo-2e5lmrun/target-grandchild
   [PASS] target ran normally
+  [PASS] every event has a program path
   [PASS] background noise really was running
   [PASS] no foreign events in the target's log
   [PASS] every program the target ran was logged

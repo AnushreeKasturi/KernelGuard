@@ -155,3 +155,5 @@ sudo python3 -m kernelguard.daemon --all --json                 # everything, JS
 - Path rules are resolved when the policy loads. A symlink changed later is
   not followed.
 - The policy format has no rules for which programs may be executed.
+- `EXEC` events come from `sched_process_exec`, so only programs that started
+  are logged. A failed `execve` (missing file, no permission) is not.
