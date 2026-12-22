@@ -113,3 +113,65 @@ Initial Week 2 QA activities include latency benchmarking, PID and cgroup isolat
 The observed failures and integration dependencies have been reported to the respective team members.
 
 Further testing and report updates will be completed after the required fixes and integration are available.
+
+## 10. Policy Map Integration QA – 22 December 2026
+
+Additional policy integration testing was performed using the latest
+Person 3 code (commit bab60a3) in a separate Ubuntu QA worktree.
+
+### 10.1 Policy Test Results
+
+The following test modules were executed:
+
+- tests/test_policy.py
+- tests/test_policy_validation.py
+- tests/test_policy_maps.py
+- tests/test_week2_cli.py
+- tests/test_policy_matching.py
+
+**Result: 52 passed in 0.215 seconds.**
+
+The tests covered:
+
+- Network IPv4 and IPv6 rule generation.
+- Filesystem path rule generation and directory boundaries.
+- Policy validation and invalid configurations.
+- Kernel policy-map key layout.
+- CLI policy loading and validation.
+- CIDR and directory policy matching.
+- Deny-rule priority over allow rules.
+- Default policy behaviour.
+
+The path-boundary test initially failed on Windows because of
+platform-specific path normalization. It passed successfully when
+rerun on Ubuntu.
+
+### 10.2 Daemon and Policy Map Source Inspection
+
+The following integration components were identified in Person 3's code:
+
+- `kernelguard/policy_maps.py` contains `compile_policy()` and `make_key()`.
+- `kernelguard/daemon.py` contains `load_policy()` and inserts rules
+  into the corresponding kernel maps.
+- The daemon configures network and filesystem default-deny flags
+  and enables policy mode.
+- `kernelguard/bpf/kg_common.h` declares IPv4, IPv6, and filesystem
+  policy maps and contains verdict lookup functions.
+
+Python syntax validation of `kernelguard/daemon.py` passed.
+
+### 10.3 Remaining Integration Verification
+
+The source-level integration is present, but live kernel enforcement
+has not yet been verified.
+
+Further QA is required for:
+
+- Runtime insertion and removal of policy-map entries.
+- Network ALLOW and DENY enforcement.
+- Filesystem ALLOW and DENY enforcement.
+- Default-deny behaviour in the running eBPF program.
+- Deny-rule priority during actual kernel operations.
+
+**Status:** Policy unit tests passed. Source-level integration identified.
+Runtime eBPF enforcement testing pending.
