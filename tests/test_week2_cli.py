@@ -1,9 +1,6 @@
 
 import sys
 from argparse import Namespace
-from pathlib import Path
-
-import pytest
 
 from kernelguard import cli
 
@@ -29,12 +26,18 @@ class FakeDaemon:
         self.exit_code = exit_code
         self.received_command = None
         self.received_isolation = None
+        self.loaded_policy = None
+        self.load_policy_called = False
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
         return False
+
+    def load_policy(self, policy):
+        self.load_policy_called = True
+        self.loaded_policy = policy
 
     def run_target(self, command, isolation="cgroup"):
         self.received_command = command
@@ -74,7 +77,7 @@ def test_missing_script(capsys):
     assert "Script not found" in captured.err
 
 
-# 3. Test successful script execution
+# 3. Test successful script execution without policy
 def test_successful_script_execution(monkeypatch, tmp_path):
     script = tmp_path / "test_script.py"
     script.write_text("print('Hello KernelGuard')")
@@ -97,6 +100,7 @@ def test_successful_script_execution(monkeypatch, tmp_path):
         str(script.resolve()),
     ]
     assert fake_daemon.received_isolation == "cgroup"
+    assert fake_daemon.load_policy_called is False
 
 
 # 4. Test script execution with PID isolation
@@ -123,18 +127,22 @@ def test_pid_isolation(monkeypatch, tmp_path):
     assert fake_daemon.received_isolation == "pid"
 
 
-# 5. Test policy loading
-def test_policy_loading(monkeypatch, tmp_path, capsys):
+# 5. Test policy loading and sending policy to daemon
+def test_policy_loading_and_daemon_integration(
+    monkeypatch, tmp_path, capsys
+):
     script = tmp_path / "test_script.py"
     script.write_text("print('Policy test')")
 
     policy_file = tmp_path / "policy.json"
     policy_file.write_text("{}")
 
+    expected_policy = object()
+
     monkeypatch.setattr(
         cli.SecurityPolicy,
         "load",
-        lambda path: object(),
+        lambda path: expected_policy,
     )
 
     fake_daemon = FakeDaemon()
@@ -156,6 +164,8 @@ def test_policy_loading(monkeypatch, tmp_path, capsys):
 
     assert result == 0
     assert "Policy loaded and validated" in captured.out
+    assert fake_daemon.load_policy_called is True
+    assert fake_daemon.loaded_policy is expected_policy
 
 
 # 6. Test invalid policy
@@ -189,10 +199,34 @@ def test_invalid_policy(monkeypatch, tmp_path, capsys):
     assert "Invalid policy format" in captured.err
 
 
-# 7. Test network blocking flag notice
-def test_block_network_notice(monkeypatch, tmp_path, capsys):
+# 7. Test --block-network loads the default policy
+def test_block_network_loads_default_policy(
+    monkeypatch, tmp_path, capsys
+):
     script = tmp_path / "test_script.py"
     script.write_text("print('Network test')")
+
+    default_policy_file = tmp_path / "block-all-network.json"
+    default_policy_file.write_text("{}")
+
+    monkeypatch.setattr(
+        cli,
+        "DEFAULT_NETWORK_POLICY",
+        default_policy_file,
+    )
+
+    expected_policy = object()
+    loaded_paths = []
+
+    def fake_policy_load(path):
+        loaded_paths.append(path)
+        return expected_policy
+
+    monkeypatch.setattr(
+        cli.SecurityPolicy,
+        "load",
+        fake_policy_load,
+    )
 
     fake_daemon = FakeDaemon()
 
@@ -212,11 +246,68 @@ def test_block_network_notice(monkeypatch, tmp_path, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Kernel enforcement requires policy-map integration" in captured.out
+    assert loaded_paths == [default_policy_file]
+    assert fake_daemon.load_policy_called is True
+    assert fake_daemon.loaded_policy is expected_policy
+    assert "Policy decisions will be reported" in captured.out
 
 
-# 8. Test filesystem blocking flag notice
-def test_block_filesystem_notice(monkeypatch, tmp_path, capsys):
+# 8. Test custom policy takes priority over default network policy
+def test_custom_policy_takes_priority(
+    monkeypatch, tmp_path
+):
+    script = tmp_path / "test_script.py"
+    script.write_text("print('Custom policy test')")
+
+    custom_policy_file = tmp_path / "custom-policy.json"
+    custom_policy_file.write_text("{}")
+
+    default_policy_file = tmp_path / "block-all-network.json"
+
+    monkeypatch.setattr(
+        cli,
+        "DEFAULT_NETWORK_POLICY",
+        default_policy_file,
+    )
+
+    expected_policy = object()
+    loaded_paths = []
+
+    def fake_policy_load(path):
+        loaded_paths.append(path)
+        return expected_policy
+
+    monkeypatch.setattr(
+        cli.SecurityPolicy,
+        "load",
+        fake_policy_load,
+    )
+
+    fake_daemon = FakeDaemon()
+
+    monkeypatch.setattr(
+        cli,
+        "KernelGuardDaemon",
+        lambda on_event=None: fake_daemon,
+    )
+
+    args = make_args(
+        script=str(script),
+        policy=str(custom_policy_file),
+        block_network=True,
+    )
+
+    result = cli.run_script(args)
+
+    assert result == 0
+    assert loaded_paths == [str(custom_policy_file)]
+    assert fake_daemon.loaded_policy is expected_policy
+
+
+# 9. Test filesystem reporting notice
+def test_block_filesystem_notice(
+    monkeypatch, tmp_path, capsys
+):
     script = tmp_path / "test_script.py"
     script.write_text("print('Filesystem test')")
 
@@ -238,10 +329,11 @@ def test_block_filesystem_notice(monkeypatch, tmp_path, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Blocking flags accepted" in captured.out
+    assert "Policy decisions will be reported" in captured.out
+    assert fake_daemon.load_policy_called is False
 
 
-# 9. Test non-zero script exit code
+# 10. Test non-zero script exit code
 def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
     script = tmp_path / "test_script.py"
     script.write_text("raise SystemExit(2)")
@@ -264,7 +356,7 @@ def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
     assert "Script exited with code 2" in captured.out
 
 
-# 10. Test daemon error handling
+# 11. Test daemon error handling
 def test_daemon_error(monkeypatch, tmp_path, capsys):
     script = tmp_path / "test_script.py"
     script.write_text("print('Daemon error test')")
@@ -288,7 +380,7 @@ def test_daemon_error(monkeypatch, tmp_path, capsys):
     assert "Daemon startup failed" in captured.err
 
 
-# 11. Test event display
+# 12. Test BLOCK event display
 def test_display_blocked_event(capsys):
     class FakeEvent:
         action = "BLOCK"
@@ -300,5 +392,21 @@ def test_display_blocked_event(capsys):
 
     captured = capsys.readouterr()
 
-    assert "BLOCKED" in captured.out
+    assert "[BLOCK]" in captured.out
     assert "Network connection blocked" in captured.out
+
+
+# 13. Test ALLOW event display
+def test_display_allowed_event(capsys):
+    class FakeEvent:
+        action = "ALLOW"
+
+        def __str__(self):
+            return "Network connection allowed"
+
+    cli.display_event(FakeEvent())
+
+    captured = capsys.readouterr()
+
+    assert "[EVENT]" in captured.out
+    assert "Network connection allowed" in captured.out
