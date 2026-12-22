@@ -246,7 +246,7 @@ def test_block_network_loads_default_policy(
     captured = capsys.readouterr()
 
     assert result == 0
-    assert loaded_paths == [default_policy_file]
+    assert loaded_paths == [str(default_policy_file)]
     assert fake_daemon.load_policy_called is True
     assert fake_daemon.loaded_policy is expected_policy
     assert "Policy decisions will be reported" in captured.out
