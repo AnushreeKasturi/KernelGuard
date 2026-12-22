@@ -7,8 +7,8 @@
 ## 1. Objective
 
 Investigate the eBPF compilation failure encountered while testing
-Person 1's updated kernel monitoring hooks. No Person 1 source files
-were modified during this investigation.
+Person 1's updated kernel monitoring hooks. Review the proposed
+implementation without merging or modifying Person 1's source files.
 
 ## 2. Test Environment
 
@@ -20,26 +20,48 @@ were modified during this investigation.
 - Clang: 18.1.3
 - BCC: 0.29.1
 
-## 3. Test Results
+## 3. Branch Review
+
+Reviewed branch: `origin/person-1-kernel-hooks`
+
+Latest reviewed commit: `1c8c3a8`
+
+The review compared Person 1's branch against the current
+Person 4 branch.
+
+The following files contained differences:
+
+- `kernelguard/bpf/kernelguard.bpf.c`
+- `kernelguard/bpf/kg_common.h`
+
+No difference was found in `kernelguard/daemon.py` during this review.
+
+Person 1's changes remain separate and have not been merged into
+the Person 4 branch or main.
+
+## 4. Test Results
 
 ### Python test suite without sudo
+
 - Passed: 34
 - Skipped: 1
 
 ### Kernel test execution
+
 - The isolated kernel test failed while loading the eBPF program.
 - Error reported: Failed to compile BPF module.
 - The full privileged regression run also reported kernel-related
   failures and errors.
 
 ### Basic BCC compilation
+
 A minimal BCC program compiled successfully.
 
-This confirms that a basic BCC compilation works in the test
+This confirms that basic BCC compilation works in the test
 environment, but does not establish that the complete KernelGuard
 program can compile.
 
-## 4. Compiler Diagnostics Observed
+## 5. Compiler Diagnostics Observed
 
 The KernelGuard compilation output included diagnostics involving:
 
@@ -50,19 +72,32 @@ The KernelGuard compilation output included diagnostics involving:
 
 The exact root cause has not yet been confirmed.
 
-## 5. QA Findings and Limitations
+## 6. Hook Review Findings
 
-- KernelGuard's complete eBPF program did not compile successfully
-  in this test environment.
-- TCP runtime event capture could not be independently verified.
-- Regular-file write runtime event capture could not be independently
-  verified.
-- The inspected file-write hook is audit-only and reports a basename,
-  not a complete file path.
+### TCP connection monitoring
+
+- Person 1's reviewed branch contains a `tcp_connect` monitoring hook.
+- The hook is intended to emit connection audit events.
+- Runtime event capture has not been independently verified.
+- The hook is not yet present in the current Person 4 BPF source.
+
+### Regular-file write monitoring
+
+- Person 1's reviewed branch contains a `vfs_write` monitoring hook.
+- The reviewed implementation is audit-only; actual write blocking
+  has not been verified.
+- The reported filename is a basename rather than a complete path.
+- Runtime event capture has not been independently verified.
+- The hook is not yet present in the current Person 4 BPF source.
+
+### Policy and event handling
+
 - IPv6 verdict handling and event reporting require further
   verification against the Python event decoder.
+- Actual kernel-level policy enforcement remains pending integration
+  and runtime verification.
 
-## 6. Actions Completed
+## 7. Actions Completed
 
 - Verified the Ubuntu kernel and installed kernel headers.
 - Verified BPF-related kernel configuration.
@@ -70,22 +105,32 @@ The exact root cause has not yet been confirmed.
 - Confirmed that a minimal BCC program compiles.
 - Ran Python and privileged test suites.
 - Investigated the KernelGuard BPF compilation diagnostics.
+- Compared Person 1's branch with the Person 4 branch.
+- Reviewed the TCP and regular-file write hook changes.
 - Submitted review comments on Person 1's pull request.
 
-## 7. Pending QA Work
+## 8. Pending QA Work
 
 1. Coordinate with Person 1 to resolve the BPF compilation failure.
-2. Rerun kernel tests after the fix.
-3. Verify TCP monitoring at runtime.
-4. Verify regular-file write monitoring at runtime.
-5. Coordinate with Person 3 on policy integration and enforcement.
-6. Run the full regression suite.
-7. Update the final QA report with verified results.
+2. Wait for the reviewed changes to be integrated through the team
+   workflow before testing them on the Person 4 branch.
+3. Rerun kernel tests after the integration and compilation fix.
+4. Verify TCP monitoring at runtime.
+5. Verify regular-file write monitoring at runtime.
+6. Coordinate with Person 3 on policy integration and enforcement.
+7. Run the full regression suite.
+8. Update the QA report with verified results.
 
-## 8. Conclusion
+## 9. Conclusion
 
 The investigation identified a difference between successful
 minimal BCC compilation and failed compilation of the complete
-KernelGuard eBPF program. Further investigation and a successful
-program load are required before TCP and file-write runtime QA
-can be completed.
+KernelGuard eBPF program.
+
+The review of Person 1's separate branch identified proposed TCP
+connection and regular-file write monitoring hooks. These changes
+have not yet been integrated into the Person 4 branch.
+
+Further investigation, successful program compilation, and runtime
+verification are required before TCP and file-write QA can be
+completed.
