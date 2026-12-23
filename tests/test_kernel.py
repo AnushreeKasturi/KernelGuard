@@ -165,7 +165,8 @@ def test_root_path_rule(kg):
     kg.load_policy(policy(fs=("deny", ["/"], [])))
     run_py(kg, "open('/etc/hostname')")
     assert {e.action for e in kg.seen
-            if e.type == "WRITE" and (e.path or "").startswith("/")} == {"ALLOW"}
+            if e.type == "WRITE" and (e.path or "").startswith("/")} == {"ALLOW"}, \
+        describe(kg, "WRITE")
 
 
 def test_reload_and_unload(kg):
