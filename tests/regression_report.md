@@ -3,7 +3,7 @@
 ## 1. Objective
 
 This report records regression testing activities, observed results,
-identified issues, and pending QA work before final integration.
+resolved issues, and remaining QA work for KernelGuard.
 
 ## 2. Test Environment
 
@@ -12,12 +12,12 @@ identified issues, and pending QA work before final integration.
 - Python: 3.12.3
 - GCC: 13.3.0
 - Pytest: 7.4.4
-- BCC: 0.29.1
+- BCC: 0.37.0
 
-## 3. Previous Full Regression Test Results
+## 3. Historical Regression Baseline
 
 The following results were recorded during an earlier privileged
-regression run:
+regression run, before the BCC and kernel-hook fixes:
 
 | Result | Count |
 |---|---:|
@@ -26,84 +26,146 @@ regression run:
 | Errors | 10 |
 | Warnings | 13 |
 
-These are previously observed results, not a new test run.
-A complete regression run is still required after integration.
+These results are retained as a historical baseline and do not
+represent the latest regression status.
 
-## 4. Additional QA Results
+## 4. Latest Full Regression Results – 23 December 2026
+
+The complete project test suite was executed using:
+
+`sudo python3 -m pytest tests/ -q`
+
+| Result | Count |
+|---|---:|
+| Passed | 113 |
+| Expected failures (xfail) | 1 |
+| Unexpected failures | 0 |
+| Warnings | 50 |
+
+- Execution time: 148.78 seconds (2 minutes 28 seconds).
+- The expected failure is the TCP audit test, which depends on
+  Person 1's production hook integration.
+
+**Status:** Full regression suite completed successfully with
+113 passed, 1 expected failure, and zero unexpected failures.
+
+## 5. Additional QA Results
 
 ### Policy-related tests
 
 - 52 policy-related unit tests passed on Ubuntu.
 - Coverage included policy validation, matching, map layout,
   CLI loading, IPv4/IPv6 rules, and filesystem path boundaries.
-- Live kernel-level policy enforcement remains pending.
+- Source-level policy integration was inspected.
+- Production kernel-level enforcement remains subject to
+  integration verification.
 
 ### PID and cgroup isolation
 
-- PID and cgroup isolation testing was performed.
-- Earlier testing identified missing expected EXEC events.
-- Further runtime and regression verification is required.
+The isolation demo was executed using:
 
-### Latency testing
+`sudo python3 demos/pid_scope.py`
 
-Latency measurements were recorded in multiple runs:
+| Test Case | Result |
+|---|---|
+| Target process ran normally | PASS |
+| Background noise was running | PASS |
+| No foreign events in target log | PASS |
+| Every target program was logged | PASS |
+| No events lost | PASS |
 
-| Events Captured | Median Latency | Maximum Latency |
-|---:|---:|---:|
-| 181 | 0.265 ms | 1.623 ms |
-| 10 | 0.761 ms | 10.434 ms |
-| 47 | 0.301 ms | 0.977 ms |
-| 3 | 0.907 ms | 2.451 ms |
+**Status:** Target-program EXEC logging and PID/cgroup isolation
+passed in the latest VM verification.
 
-These are individual benchmark runs, not a single combined
-performance result. Event-loss tracking was included in the
-updated benchmark.
+### Path auditing and kernel tests
 
-## 5. Issues Identified
+- BTF availability was verified on the Ubuntu VM.
+- `test_root_path_rule` and `test_path_policy` passed in
+  10 consecutive runs (20 individual test executions).
+- `sudo python3 -m pytest tests/test_kernel.py -q` completed
+  with 13 passed and 0 failed.
 
-- Some expected EXEC events were missing in earlier testing.
-- BPF-related compilation or loading errors occurred in kernel tests.
-- The complete KernelGuard eBPF program has not yet been verified
-  to load successfully.
-- TCP and regular-file write runtime event capture remain pending.
-- Policy unit tests do not establish live kernel enforcement.
-- Full regression testing must be repeated after integration.
+**Status:** BPF program loading and path-policy auditing passed
+the latest kernel runtime verification.
 
-## 6. Integration Status
+## 6. Event Delivery Delay Benchmark
 
-Person 1's reviewed branch contains proposed TCP connection and
-regular-file write monitoring hooks.
+The benchmark is located at `benchmarks/latency.py`.
 
-These changes have not yet been integrated into the current
-Person 4 branch.
+Run it from the repository root using:
 
-The reviewed file-write hook is audit-only. Actual file-write
-blocking has not been verified.
+`sudo python3 -m benchmarks.latency`
 
-Person 3's policy-related Python implementation has been
-unit-tested, but kernel-level enforcement remains pending.
+The benchmark measures the delay from kernel event timestamp to
+daemon reporting. It measures event delivery delay, not execution
+time inside the eBPF hook.
 
-## 7. Pending QA Activities
+### Latest Ubuntu VM Result – 23 December 2026
 
-1. Coordinate with the team on integration of the latest changes.
-2. Resolve the eBPF compilation and loading issues.
-3. Verify process execution event capture.
-4. Run TCP audit tests after hook integration.
-5. Run regular-file write audit tests after hook integration.
-6. Verify policy enforcement after kernel integration.
-7. Rerun the complete privileged regression suite.
-8. Record final verified results and unresolved issues.
+| Run | Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
+|---|---:|---:|---:|---:|---:|
+| 1 | ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
 
-## 8. Conclusion
+**Observation:** All 202 expected events were captured with zero
+lost events.
 
-Regression testing has identified kernel-related failures and
-event-capture issues that require further investigation.
+The older individual benchmark runs are retained in the earlier
+QA history; the above is the latest verified VM result.
 
-Policy-related unit testing, isolation checks, and latency
-measurements have been performed. However, successful loading of
-the complete eBPF program, TCP and file-write runtime verification,
-live policy enforcement, and complete regression validation remain
-pending.
+## 7. Issues and Resolution Status
 
-The report will be updated when the remaining integration and
-runtime QA activities are completed.
+### Resolved
+
+- EXEC event capture and target-program logging verified.
+- BCC upgraded from 0.29.1 to 0.37.0.
+- BPF compilation and loading issues resolved and verified
+  through the latest kernel test module.
+- Filesystem path auditing and path-policy tests passed,
+  including 20 repeated test executions.
+- Full regression suite completed with zero unexpected failures.
+
+### Pending – Person 1's Production Hooks
+
+- TCP connection event capture requires production hook
+  integration and runtime verification.
+- Regular-file write event capture requires production hook
+  integration and runtime verification.
+- TCP and file-write policy enforcement require integration
+  and runtime verification.
+- File-write blocking is not verified; the reviewed hook
+  implementation is audit-only.
+
+## 8. Integration Status
+
+Person 1's separate branch contains proposed TCP connection
+and regular-file write monitoring hooks. These changes still
+require integration into the current Person 4 working branch
+and runtime QA.
+
+Person 3's policy-related Python implementation has passed
+unit testing, and source-level integration has been inspected.
+Production enforcement must be verified with the integrated
+kernel hooks.
+
+## 9. Pending QA Activities
+
+1. Verify TCP event capture after production hook integration.
+2. Verify regular-file write event capture after hook integration.
+3. Verify TCP and file-write enforcement after integration.
+4. Check event-decoder compatibility with the integrated hooks.
+5. Record final runtime QA results after integration.
+
+## 10. Conclusion
+
+The latest regression run on 23 December 2026 completed with
+113 passing tests, 1 expected failure, and zero unexpected
+failures.
+
+EXEC event capture, BPF loading, PID/cgroup isolation, and
+filesystem path auditing have passed the latest VM verification.
+The latest latency benchmark captured all 202 expected events
+with zero losses.
+
+The remaining Person 4 integration QA depends on Person 1's
+production TCP and file-write hooks, including runtime event
+capture and enforcement verification.
