@@ -77,8 +77,10 @@ def run(folder, isolation):
                if not (ev.path or "").startswith(os.path.join(folder, "target"))
                and (ev.path or "") not in allowed
                and os.path.basename(ev.path or "") not in allowed]
+    nameless = sum(1 for ev in everything + scoped if not ev.path)
     checks = {
         "target ran normally": code == 0,
+        "every event has a program path": nameless == 0,
         "background noise really was running": bool(ours(everything, "noise")),
         "no foreign events in the target's log": not foreign,
         "every program the target ran was logged": ours(scoped, "target") == wanted,

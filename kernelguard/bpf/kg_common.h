@@ -1,9 +1,26 @@
-
 /*
  * kg_common.h - shared contract between the KernelGuard kernel programs
  * (Person 1) and the Python controller daemon (Person 2).
+ *
+ * Owned by the controller. Every hook in kernelguard.bpf.c should:
+ *
+ *     if (!kg_should_trace())
+ *         return 0;
+ *     struct kg_event *ev = kg_event_init(KG_EV_xxx);
+ *     if (!ev)
+ *         return 0;
+ *     ... fill ev->path / ev->daddr / ev->dport / ev->action ...
+ *     kg_events.perf_submit(ctx, ev, sizeof(*ev));
+ *
+ * Set ev->action from kg_net4_verdict(), kg_net6_verdict() or
+ * kg_path_verdict(), which check the loaded policy.
+ *
+ * The daemon pastes this file into the .bpf.c source before compiling, because
+ * bcc only expands TRACEPOINT_PROBE and map calls in the main source file.
+ *
+ * The layout of struct kg_event is mirrored in kernelguard/events.py.
+ * Change both together, or the daemon will decode garbage.
  */
-
 #ifndef KG_COMMON_H
 #define KG_COMMON_H
 

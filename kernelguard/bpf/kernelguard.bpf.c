@@ -12,6 +12,9 @@
  * File-write hook: audit-only.
  * It does not block file writes.
  * The event contains the basename, not the absolute path.
+ *
+ * Keep using kg_should_trace() / kg_event_init() from kg_common.h so PID and
+ * cgroup filtering keep working.
  */
 
 #include "kg_common.h"
@@ -21,7 +24,13 @@
 
 /* Monitor program execution */
 
-TRACEPOINT_PROBE(syscalls, sys_enter_execve)
+/*
+ * Log successful execs. sched_process_exec fires once the new program is
+ * loaded, and its filename is in kernel memory, so it can always be read.
+ * Reading the user-space filename at sys_enter_execve can fail when that page
+ * is not in memory yet, which drops the path from the event.
+ */
+TRACEPOINT_PROBE(sched, sched_process_exec)
 {
     if (!kg_should_trace())
         return 0;
@@ -31,12 +40,7 @@ TRACEPOINT_PROBE(syscalls, sys_enter_execve)
     if (!ev)
         return 0;
 
-    if (bpf_probe_read_user_str(
-            &ev->path,
-            sizeof(ev->path),
-            args->filename) < 0)
-        return 0;
-
+    TP_DATA_LOC_READ_STR(&ev->path, filename, sizeof(ev->path));
     kg_events.perf_submit(args, ev, sizeof(*ev));
 
     return 0;

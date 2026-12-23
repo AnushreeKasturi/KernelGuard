@@ -14,6 +14,7 @@ Standalone use, for testing the controller on its own:
     sudo python3 -m kernelguard.daemon -- python3 untrusted.py
     sudo python3 -m kernelguard.daemon --pid 1234
     sudo python3 -m kernelguard.daemon --all --json
+    sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh
 """
 
 import argparse
@@ -26,6 +27,7 @@ import time
 import uuid
 
 from .cgroup import Cgroup, CgroupError
+from .eventlog import EventLog, EventLogError
 from .events import Event
 from .policy_maps import RULE_MAPS, compile_policy, make_key
 
@@ -397,6 +399,10 @@ def _parse_args(argv):
                    help="eBPF C source to load")
     p.add_argument("--json", action="store_true",
                    help="print one JSON object per event")
+    p.add_argument("--log-file", metavar="FILE",
+                   help="also append every event to FILE as JSON lines")
+    p.add_argument("-q", "--quiet", action="store_true",
+                   help="do not print events to the terminal")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("command", nargs=argparse.REMAINDER,
                    help="command to run under KernelGuard (after --)")
@@ -405,6 +411,8 @@ def _parse_args(argv):
         args.command = args.command[1:]
     if bool(args.command) + (args.pid is not None) + args.all != 1:
         p.error("give exactly one of: a command after --, --pid PID, or --all")
+    if args.quiet and not args.log_file:
+        p.error("--quiet needs --log-file, or the events go nowhere")
     return args
 
 
@@ -426,9 +434,26 @@ def main(argv=None):
             print(f"kernelguard: {e}", file=sys.stderr)
             return 1
 
-    printer = (lambda ev: print(ev.to_json(), flush=True)) if args.json \
-        else (lambda ev: print(ev, flush=True))
-    daemon = KernelGuardDaemon(source=args.source, on_event=printer,
+    eventlog = None
+    if args.log_file:
+        try:
+            eventlog = EventLog(args.log_file)
+        except EventLogError as e:
+            print(f"kernelguard: {e}", file=sys.stderr)
+            return 1
+
+    handlers = []
+    if not args.quiet:
+        handlers.append((lambda ev: print(ev.to_json(), flush=True)) if args.json
+                        else (lambda ev: print(ev, flush=True)))
+    if eventlog is not None:
+        handlers.append(eventlog.write)
+
+    def on_event(ev):
+        for handle in handlers:
+            handle(ev)
+
+    daemon = KernelGuardDaemon(source=args.source, on_event=on_event,
                                follow_forks=not args.no_follow_forks)
     try:
         with daemon:
@@ -446,6 +471,10 @@ def main(argv=None):
     except (DaemonError, CgroupError, ProcessLookupError) as e:
         print(f"kernelguard: {e}", file=sys.stderr)
         return 1
+    finally:
+        if eventlog is not None:
+            eventlog.close()
+            log.info("wrote %d events to %s", eventlog.count, eventlog.path)
 
 
 if __name__ == "__main__":

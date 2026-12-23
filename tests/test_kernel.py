@@ -23,10 +23,21 @@ HOOKS = os.path.join(os.path.dirname(__file__), "kernel", "verdict_hooks.bpf.c")
 
 @pytest.fixture
 def kg():
-    seen = []
-    with KernelGuardDaemon(source=HOOKS, on_event=seen.append, page_cnt=256) as k:
-        k.seen = seen
+    seen, lost = [], []
+    with KernelGuardDaemon(source=HOOKS, on_event=seen.append,
+                           on_lost=lost.append, page_cnt=256) as k:
+        k.seen, k.lost = seen, lost
         yield k
+
+
+def describe(kg, kind):
+    """What was captured, for assertion messages: makes VM failures readable."""
+    evs = [e for e in kg.seen if e.type == kind]
+    tail = "\n".join(f"  {e.action} pid={e.pid} comm={e.comm} path={e.path!r}"
+                     for e in evs[-25:])
+    return (f"\n{len(kg.seen)} events, {len(evs)} {kind}, "
+            f"{sum(kg.lost)} lost, {sum(1 for e in evs if not e.path)} with an "
+            f"empty path. Last {kind} events:\n{tail}")
 
 
 def run_py(kg, code, isolation="cgroup"):
@@ -136,7 +147,12 @@ def test_ipv6_policy(kg):
 
 
 def test_path_policy(kg, tmp_path):
+    tmp_path = tmp_path.resolve()  # the hook reports resolved paths
     ok, secret = tmp_path / "ok", tmp_path / "ok" / "secret"
+    # only successful opens are logged, so every path has to exist
+    secret.mkdir(parents=True)
+    for f in (ok / "f", tmp_path / "okay", secret / "f", ok / "secret2"):
+        f.write_text("")
     kg.load_policy(policy(fs=("deny", [str(ok)], [str(secret)])))
     paths = {str(ok): "ALLOW", f"{ok}/f": "ALLOW", f"{ok}ay": "BLOCK",
              str(secret): "BLOCK", f"{secret}/f": "BLOCK", f"{secret}2": "ALLOW",
@@ -147,14 +163,15 @@ def test_path_policy(kg, tmp_path):
             except OSError: pass
         """)
     got = {e.path: e.action for e in kg.seen if e.path in paths}
-    assert got == paths
+    assert got == paths, describe(kg, "WRITE")
 
 
 def test_root_path_rule(kg):
     kg.load_policy(policy(fs=("deny", ["/"], [])))
     run_py(kg, "open('/etc/hostname')")
     assert {e.action for e in kg.seen
-            if e.type == "WRITE" and (e.path or "").startswith("/")} == {"ALLOW"}
+            if e.type == "WRITE" and (e.path or "").startswith("/")} == {"ALLOW"}, \
+        describe(kg, "WRITE")
 
 
 def test_reload_and_unload(kg):

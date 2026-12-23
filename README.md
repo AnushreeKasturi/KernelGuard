@@ -34,6 +34,7 @@ does (IDS) and can deny unauthorized calls with `-EPERM` (IPS).
 sudo python3 -m kernelguard.daemon -- python3 untrusted.py
 sudo python3 -m kernelguard.daemon --pid 1234
 sudo python3 -m kernelguard.daemon --all --json
+sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh   # save events
 ```
 
 `sudo python3 demos/pid_scope.py` demonstrates PID and cgroup filtering; see
