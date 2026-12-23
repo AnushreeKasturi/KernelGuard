@@ -23,10 +23,21 @@ HOOKS = os.path.join(os.path.dirname(__file__), "kernel", "verdict_hooks.bpf.c")
 
 @pytest.fixture
 def kg():
-    seen = []
-    with KernelGuardDaemon(source=HOOKS, on_event=seen.append, page_cnt=256) as k:
-        k.seen = seen
+    seen, lost = [], []
+    with KernelGuardDaemon(source=HOOKS, on_event=seen.append,
+                           on_lost=lost.append, page_cnt=256) as k:
+        k.seen, k.lost = seen, lost
         yield k
+
+
+def describe(kg, kind):
+    """What was captured, for assertion messages: makes VM failures readable."""
+    evs = [e for e in kg.seen if e.type == kind]
+    tail = "\n".join(f"  {e.action} pid={e.pid} comm={e.comm} path={e.path!r}"
+                     for e in evs[-25:])
+    return (f"\n{len(kg.seen)} events, {len(evs)} {kind}, "
+            f"{sum(kg.lost)} lost, {sum(1 for e in evs if not e.path)} with an "
+            f"empty path. Last {kind} events:\n{tail}")
 
 
 def run_py(kg, code, isolation="cgroup"):
@@ -147,7 +158,7 @@ def test_path_policy(kg, tmp_path):
             except OSError: pass
         """)
     got = {e.path: e.action for e in kg.seen if e.path in paths}
-    assert got == paths
+    assert got == paths, describe(kg, "WRITE")
 
 
 def test_root_path_rule(kg):
