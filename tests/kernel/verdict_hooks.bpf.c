@@ -26,25 +26,25 @@ TRACEPOINT_PROBE(sched, sched_process_exec)
 }
 
 /*
- * Log every open with the policy's verdict on its path. Hooked at
- * do_filp_open, after getname() has copied the filename into the kernel, so
- * the read cannot fail. The path is as the program passed it (relative paths
- * stay relative), so tests open absolute paths.
+ * Log every successful open with the policy's verdict on its path.
  *
- * Not sys_enter_openat: on the project VM (kernel 7.0) that tracepoint missed
- * every open in about half the runs while exec and tcp_connect still fired.
+ * fentry on security_file_open, so bpf_d_path() gives the full absolute path
+ * with symlinks and ".." resolved, which is what kg_path_verdict() expects.
+ * Opens that fail before this point (no such file) are not logged.
+ *
+ * Earlier versions used sys_enter_openat, which missed every open in about
+ * half the runs on the project VM (kernel 7.0), and then do_filp_open, which
+ * that kernel does not expose to kprobes.
  */
-int kprobe__do_filp_open(struct pt_regs *ctx, int dfd, struct filename *pathname)
+KFUNC_PROBE(security_file_open, struct file *file)
 {
     if (!kg_should_trace())
         return 0;
     struct kg_event *ev = kg_event_init(KG_EV_WRITE);
     if (!ev)
         return 0;
-    /* struct filename starts with `const char *name`; read it explicitly. */
-    const char *name = NULL;
-    bpf_probe_read_kernel(&name, sizeof(name), (void *)pathname);
-    bpf_probe_read_kernel_str(&ev->path, sizeof(ev->path), name);
+    if (bpf_d_path(&file->f_path, ev->path, sizeof(ev->path)) < 0)
+        ev->path[0] = 0;
     ev->action = kg_path_verdict(ev->path);
     kg_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;

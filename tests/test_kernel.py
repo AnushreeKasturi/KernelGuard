@@ -147,7 +147,12 @@ def test_ipv6_policy(kg):
 
 
 def test_path_policy(kg, tmp_path):
+    tmp_path = tmp_path.resolve()  # the hook reports resolved paths
     ok, secret = tmp_path / "ok", tmp_path / "ok" / "secret"
+    # only successful opens are logged, so every path has to exist
+    secret.mkdir(parents=True)
+    for f in (ok / "f", tmp_path / "okay", secret / "f", ok / "secret2"):
+        f.write_text("")
     kg.load_policy(policy(fs=("deny", [str(ok)], [str(secret)])))
     paths = {str(ok): "ALLOW", f"{ok}/f": "ALLOW", f"{ok}ay": "BLOCK",
              str(secret): "BLOCK", f"{secret}/f": "BLOCK", f"{secret}2": "ALLOW",
