@@ -115,12 +115,12 @@ def run_script(args):
             return 1
 
     if args.block_network or args.block_filesystem:
-        print(
+         print(
             f"{YELLOW}[NOTICE] Policy decisions will be reported. "
-            "Actual kernel-level blocking requires enforcement "
-            "support from the eBPF hooks.{RESET}"
+            f"Actual kernel-level blocking requires enforcement "
+            f"support from the eBPF hooks.{RESET}"
         )
-
+        
     command = [sys.executable, str(script.resolve())]
 
     try:
