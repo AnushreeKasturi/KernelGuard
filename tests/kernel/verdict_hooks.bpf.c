@@ -25,17 +25,28 @@ TRACEPOINT_PROBE(sched, sched_process_exec)
     return 0;
 }
 
-/* Uses the path as the program passed it, so tests open absolute paths. */
-TRACEPOINT_PROBE(syscalls, sys_enter_openat)
+/*
+ * Log every open with the policy's verdict on its path. Hooked at
+ * do_filp_open, after getname() has copied the filename into the kernel, so
+ * the read cannot fail. The path is as the program passed it (relative paths
+ * stay relative), so tests open absolute paths.
+ *
+ * Not sys_enter_openat: on the project VM (kernel 7.0) that tracepoint missed
+ * every open in about half the runs while exec and tcp_connect still fired.
+ */
+int kprobe__do_filp_open(struct pt_regs *ctx, int dfd, struct filename *pathname)
 {
     if (!kg_should_trace())
         return 0;
     struct kg_event *ev = kg_event_init(KG_EV_WRITE);
     if (!ev)
         return 0;
-    bpf_probe_read_user_str(&ev->path, sizeof(ev->path), args->filename);
+    /* struct filename starts with `const char *name`; read it explicitly. */
+    const char *name = NULL;
+    bpf_probe_read_kernel(&name, sizeof(name), (void *)pathname);
+    bpf_probe_read_kernel_str(&ev->path, sizeof(ev->path), name);
     ev->action = kg_path_verdict(ev->path);
-    kg_events.perf_submit(args, ev, sizeof(*ev));
+    kg_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;
 }
 
