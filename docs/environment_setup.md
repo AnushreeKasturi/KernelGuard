@@ -18,7 +18,7 @@ The testing environment is configured using Ubuntu running inside Oracle Virtual
 | GCC | 13.3.0 |
 | Git | 2.43.0 |
 | Pytest | 7.4.4 |
-| BCC | 0.29.1 |
+| BCC | 0.37.0 |
 | Linux Kernel Headers | Installed and verified |
 
 ## 3. Virtual Machine Configuration

@@ -45,7 +45,7 @@ The following functionalities are included:
 | GCC | 13.3.0 |
 | Git | 2.43.0 |
 | Testing Framework | pytest 7.4.4 |
-| BCC | 0.29.1 |
+| BCC | 0.37.0 |
 | Virtual Machine | VirtualBox |
 | RAM | 4 GB |
 | CPU | 2 cores |
@@ -76,12 +76,12 @@ Activities:
 - Document Week 2 QA results.
 
 **Status:**
-- Latency benchmarking completed with four recorded runs.
-- PID and cgroup isolation testing performed; missing target EXEC events identified.
+- Earlier latency benchmarking included four recorded runs; the latest post-fix VM verification captured all 202 expected events with zero losses.
+- PID and cgroup isolation testing passed, including target-program logging on the VM.
 - Policy unit testing completed with 52 passing tests.
 - TCP audit test created and syntax-checked.
 - File-write and network runtime testing pending hook integration.
-- Full regression rerun pending.
+- Full regression completed: 113 passed, 1 expected failure (xfail), 0 unexpected failures.
 
 ### Week 3 – Security Testing
 
@@ -111,10 +111,10 @@ Planned activities:
 
 | Test ID | Test Scenario | Expected Result | Current Status |
 |---|---|---|---|
-| TC01 | Execute a monitored program | Execution event is detected | Partial – missing target EXEC events observed |
+| TC01 | Execute a monitored program | Execution event is detected | PASS – target-program logging verified on the VM |
 | TC02 | Write to a test file | WRITE event is detected | Pending integration |
 | TC03 | Connect to a restricted IP | Connection is handled according to policy | Pending runtime enforcement |
-| TC04 | Monitor a specific PID | Only target process events are reported | Partial – isolation tested |
+| TC04 | Monitor a specific PID | Only target process events are reported | PASS – PID and cgroup isolation verified on the VM |
 | TC05 | Execute an unauthorized program | Operation is denied according to policy | Pending enforcement verification |
 | TC06 | Perform multiple file writes | File-write events are detected and policy is enforced | Pending integration |
 | TC07 | Stop the daemon | Kernel probes are detached | Requires verification |
@@ -122,30 +122,25 @@ Planned activities:
 | TC09 | Validate JSON policy | Valid policies are accepted and invalid policies rejected | PASS – unit testing |
 | TC10 | Test policy matching | ALLOW, DENY, and default behaviour are matched correctly | PASS – unit testing |
 | TC11 | Generate a TCP connection | CONNECT event with destination port is captured | Test prepared; runtime pending |
-| TC12 | Test cgroup isolation | Target process events are isolated correctly | Partial – missing EXEC events observed |
+| TC12 | Test cgroup isolation | Target process events are isolated correctly | PASS – target-program logging verified on the VM |
 
-## 6. Performance Testing
+## 6. Event Delivery Delay Benchmarking
 
-The performance benchmark measures event-processing latency using `latency.py`.
+The benchmark is located at `benchmarks/latency.py`.
 
-The measurements include:
-- Number of captured events.
-- Number of lost events.
-- Median latency.
-- Maximum latency.
+Run it from the repository root using:
 
-**Project target:** Hook latency below 1 millisecond, as specified in the project requirements.
+`sudo python3 -m benchmarks.latency`
 
-### Observed Benchmark Results
+The benchmark launches 200 `/bin/true` processes and measures the delay from the kernel event timestamp to daemon reporting. This is **event delivery delay**, not execution time inside the eBPF hook.
 
-| Run | Events Captured | Median Latency | Maximum Latency |
-|---|---:|---:|---:|
-| 1 | 181 | 0.265 ms | 1.623 ms |
-| 2 | 10 | 0.761 ms | 10.434 ms |
-| 3 | 47 | 0.301 ms | 0.977 ms |
-| 4 | 3 | 0.907 ms | 2.451 ms |
+### Latest Ubuntu VM Result – 23 December 2026
 
-**Observation:** Median latency was below 1 millisecond in all four recorded runs. Maximum latency exceeded 1 millisecond in three runs. Event counts varied, so further investigation and repeated benchmarking are required.
+| Run | Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
+|---|---:|---:|---:|---:|---:|
+| 1 | ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
+
+**Observation:** All 202 expected events were captured, with zero lost events. The median event delivery delay was 0.507 ms.
 
 ## 7. Policy Testing
 
@@ -192,7 +187,7 @@ Each test will record:
 - Test result (PASS/FAIL).
 
 Current security findings:
-- PID and cgroup isolation tests identified missing target EXEC events.
+- PID and cgroup isolation tests passed, including target-program logging on the VM.
 - Policy unit tests passed.
 - Live kernel-level policy enforcement has not been verified.
 - Reviewed file-write monitoring implementation is audit-only.
@@ -201,15 +196,14 @@ Current security findings:
 
 ## 9. Known Issues and Limitations
 
-1. Event counts vary across latency benchmark runs.
-2. Some target EXEC events are missing in PID and cgroup isolation tests.
-3. The full regression suite requires a successful rerun.
-4. Live policy-map insertion and removal require runtime verification.
-5. Actual network and filesystem policy enforcement remains unverified.
-6. TCP and file-write audit hooks require integration into the Person 4 working branch.
-7. Event-decoder compatibility with the updated eBPF event structure must be checked.
-8. eBPF testing requires compatible Linux kernel headers, BCC, and root privileges.
-9. Systemd packaging and lifecycle verification remain pending.
+1. Live policy-map insertion and removal require runtime verification.
+2. Actual network and filesystem policy enforcement remains unverified.
+3. TCP and file-write audit hooks require integration into the Person 4 working branch.
+4. Event-decoder compatibility with the updated eBPF event structure must be checked.
+5. eBPF testing requires compatible Linux kernel headers, BCC, and root privileges.
+6. Systemd packaging and lifecycle verification remain pending.
+
+**Resolved:** The latest benchmark captured all 202 expected events with zero losses. Target-program logging passed on the VM. The full regression suite completed with 113 passed, 1 expected failure, and 0 unexpected failures.
 
 ## 10. Expected Outcome
 

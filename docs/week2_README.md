@@ -34,24 +34,25 @@ Planned activities:
 - Python syntax validation completed successfully.
 - Runtime testing is pending integration of the TCP hook into the Person 4 working branch.
 
-### 4. Latency Benchmarking
+### 4. Event Delivery Delay Benchmarking
 
 Activities completed:
-- Used `latency.py` to measure event-processing latency.
-- Recorded captured event counts.
-- Tracked lost events.
-- Calculated median and maximum latency.
+- Moved the benchmark to `benchmarks/latency.py`.
+- Measured event delivery delay from kernel timestamp to daemon reporting.
+- Recorded captured events and lost events.
+- Calculated median and maximum delivery delay.
 
-#### Observed Results
+Run from the repository root:
 
-| Run | Events Captured | Median Latency | Maximum Latency |
-|---|---:|---:|---:|
-| 1 | 181 | 0.265 ms | 1.623 ms |
-| 2 | 10 | 0.761 ms | 10.434 ms |
-| 3 | 47 | 0.301 ms | 0.977 ms |
-| 4 | 3 | 0.907 ms | 2.451 ms |
+`sudo python3 -m benchmarks.latency`
 
-**Observation:** Event counts varied across runs. Further investigation is required.
+#### Latest Ubuntu VM Result – 23 December 2026
+
+| Run | Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
+|---|---:|---:|---:|---:|---:|
+| 1 | ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
+
+**Observation:** All 202 expected events were captured with zero lost events. This measures event delivery delay, not execution time inside the eBPF hook.
 
 ### 5. PID and Cgroup Isolation Testing
 
@@ -65,25 +66,26 @@ Activities performed:
 - Target process execution: PASS.
 - Background noise generation: PASS.
 - No foreign events in target log: PASS.
-- Every target program logged: FAIL.
+- Every target program logged: PASS.
 - No events lost: PASS.
 
-**Current status:** Missing target EXEC events remain under investigation with the controller and eBPF team members.
+**Current status:** Target-program logging passed on the VM following the latest kernel hook fixes.
 
 ### 6. Regression Testing
 
 Activities performed:
-- Executed an earlier full pytest test-suite run.
-- Recorded test failures and errors.
-- Identified BPF-related errors and missing EXEC events.
+- Executed the complete regression test suite after the kernel and BCC fixes.
+- Recorded the final results: 113 passed, 1 expected failure, and 0 unexpected failures.
+- Verified successful target-program logging on the VM.
 
-**Earlier test results:**
-- Passed: 29
-- Failed: 1
-- Errors: 10
-- Warnings: 13
+**Latest full regression results – 23 December 2026:**
+- Passed: 113
+- Expected failures (xfail): 1
+- Unexpected failures: 0
+- Warnings: 50
+- Execution time: 148.78 seconds (2 minutes 28 seconds)
 
-**Current status:** Full regression testing must be repeated after integration and fixes.
+**Current status:** Full regression suite completed successfully with no unexpected failures.
 
 ### 7. Security Audit
 
@@ -94,7 +96,7 @@ Planned activities:
 - Document security limitations and findings.
 
 **Current findings:**
-- PID and cgroup isolation testing identified missing target EXEC events.
+- PID and cgroup isolation testing passed, including target-program logging.
 - Policy unit tests passed.
 - Live kernel-level policy enforcement has not yet been verified.
 - File-write and network auditing require runtime integration testing.

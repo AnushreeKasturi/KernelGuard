@@ -1,3 +1,5 @@
+# Run with: sudo python3 -m benchmarks.latency
+
 
 import statistics
 import time
@@ -31,7 +33,7 @@ print("\n--- KernelGuard Latency Benchmark ---")
 
 if delays:
     delays.sort()
-    print(f"Events captured: {len(delays)}")
+    print(f"Events captured: {len(delays)} (expected ~202)")
     print(f"Lost events: {lost_events}")
     print(f"Median delay: {statistics.median(delays):.3f} ms")
     print(f"Maximum delay: {delays[-1]:.3f} ms")

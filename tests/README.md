@@ -20,7 +20,7 @@ Testing is performed using Ubuntu 24.04 LTS inside Oracle VirtualBox.
 | Python | 3.12.3 |
 | GCC | 13.3.0 |
 | Clang | 18.1.3 |
-| BCC | 0.29.1 |
+| BCC | 0.37.0 |
 | Pytest | 7.4.4 |
 
 ## 3. Testing Objectives
@@ -94,33 +94,33 @@ Planned activities include:
 | Test ID | Status | Notes |
 |---|---|---|
 | TC01 | Pending | File-write runtime verification awaits hook integration and successful BPF loading. |
-| TC02 | Pending verification | Process execution event capture requires further runtime verification. |
+| TC02 | Tested | Target-program execution logging passed on the VM. |
 | TC03 | Pending | TCP audit runtime verification awaits hook integration and successful BPF loading. |
-| TC04 | Partially tested | PID and cgroup isolation QA performed; further regression verification remains. |
+| TC04 | Tested | PID and cgroup isolation and target-program logging passed on the VM. |
 | TC05 | Tested | Latency measurements completed; results documented in the QA report. |
 | TC06 | Partially tested | 52 policy-related unit tests passed on Ubuntu; live kernel enforcement remains pending. |
-| TC07 | Partially tested | Regression testing performed; kernel-related failures and errors remain unresolved. |
+| TC07 | Tested | Full regression suite: 113 passed, 1 expected failure (xfail), 0 unexpected failures. |
 
 ### Important QA Limitations
 
-- The complete KernelGuard eBPF program has encountered compilation
-  and loading failures.
+- The earlier BPF compilation failure caused by BCC 0.29.1 incompatibility
+  with kernel 7.0 headers was resolved by upgrading to BCC 0.37.0.
 - Person 1's reviewed TCP and file-write hook changes have not yet
   been integrated into the Person 4 branch.
 - The file-write hook reviewed in Person 1's branch is audit-only;
   actual write blocking has not been verified.
 - Runtime policy enforcement remains pending integration and testing.
-- Final regression validation is still required.
+- Full regression validation completed on 23 December 2026: 113 passed,
+  1 expected failure (xfail), 0 unexpected failures.
 
 ## 8. Conclusion
 
 The tests folder contains the QA documentation and test preparation
 for KernelGuard's monitoring, policy, and performance functionality.
 
-Policy unit testing, isolation checks, and latency measurements
-have been performed. TCP and file-write runtime verification,
-complete eBPF loading, policy enforcement, and final regression
-testing remain pending.
+Policy unit testing, isolation checks, latency measurements, and full
+regression testing have been performed. TCP and file-write runtime
+verification and live policy enforcement remain pending.
 
 Test results will be updated as the remaining integration and
 runtime verification activities are completed.

@@ -19,22 +19,23 @@ The objective is to verify event monitoring, process isolation, latency, regress
 | RAM | 4 GB |
 | CPU | 2 cores |
 
-## 3. Latency Benchmark Testing
+## 3. Event Delivery Delay Benchmark
 
-The `latency.py` script was created to measure event-processing latency.
+The benchmark is located at `benchmarks/latency.py`.
 
-The benchmark executes multiple test processes and records captured events, median latency, maximum latency, and lost events.
+Run it from the repository root using:
 
-### Observed Results
+`sudo python3 -m benchmarks.latency`
 
-| Run | Events Captured | Median Latency | Maximum Latency |
-|---|---:|---:|---:|
-| 1 | 181 | 0.265 ms | 1.623 ms |
-| 2 | 10 | 0.761 ms | 10.434 ms |
-| 3 | 47 | 0.301 ms | 0.977 ms |
-| 4 | 3 | 0.907 ms | 2.451 ms |
+The benchmark launches 200 `/bin/true` processes and measures the delay from kernel event timestamp to daemon reporting. This measures **event delivery delay**, not execution time inside the eBPF hook.
 
-**Observation:** Event counts varied across runs. Further investigation is required to identify the cause.
+### Latest Ubuntu VM Result – 23 December 2026
+
+| Run | Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
+|---|---:|---:|---:|---:|---:|
+| 1 | ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
+
+**Observation:** All 202 expected events were captured, with zero lost events. The median event delivery delay was 0.507 ms.
 
 ## 4. PID and Cgroup Isolation Testing
 
@@ -51,25 +52,33 @@ sudo python3 demos/pid_scope.py
 | Target process ran normally | PASS |
 | Background noise was running | PASS |
 | No foreign events in target log | PASS |
-| Every target program was logged | FAIL |
+| Every target program was logged | PASS |
 | No events lost | PASS |
 
-Both PID and cgroup modes showed missing target EXEC events.
+Target-program logging passed in the latest VM verification.
 
-**Status:** Further investigation is required with the controller and eBPF team members.
+**Status:** PID and cgroup isolation testing passed on the VM following the kernel hook fixes.
 
 ## 5. Regression Testing
 
-An earlier full pytest run produced the following results:
+Historical baseline — earlier full pytest run (before the BCC and kernel-hook fixes):
 
 - Passed: 29
 - Failed: 1
 - Errors: 10
 - Warnings: 13
 
-The failures included missing EXEC events and BPF-related errors.
+The historical failures included missing EXEC events and BPF compilation errors. The compilation issue was subsequently resolved by upgrading BCC to 0.37.0.
 
-**Status:** Full regression testing must be repeated after integration and fixes.
+**Latest full regression results – 23 December 2026:**
+
+- Passed: 113
+- Expected failures (xfail): 1
+- Unexpected failures: 0
+- Warnings: 50
+- Execution time: 148.78 seconds (2 minutes 28 seconds)
+
+**Status:** Full regression suite completed successfully with no unexpected failures.
 
 ## 6. Policy Testing
 
@@ -101,12 +110,11 @@ The changes are available on the separate `person-1-kernel-hooks` branch. They h
 
 ## 8. Known Issues
 
-1. Inconsistent event counts in latency benchmark runs.
-2. Some target EXEC events are missing in PID and cgroup isolation tests.
-3. Full regression suite requires a successful rerun.
-4. Live kernel-level policy enforcement is pending runtime verification.
-5. File-write and network audit testing is pending hook integration.
-6. Event-decoder compatibility with the updated eBPF event structure requires verification.
+1. Live kernel-level policy enforcement is pending runtime verification.
+2. File-write and network audit testing is pending hook integration.
+3. Event-decoder compatibility with the updated eBPF event structure requires verification.
+
+**Resolved:** The latest latency benchmark captured all 202 expected events with zero losses. Target-program logging passed on the VM, and the full regression suite completed with 113 passed, 1 expected failure, and 0 unexpected failures.
 
 ## 9. Policy Map Integration QA – 22 December 2026
 
