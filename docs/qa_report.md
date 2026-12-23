@@ -184,3 +184,71 @@ Week 2 QA activities include latency benchmarking, PID and cgroup isolation test
 The policy test modules completed successfully with 52 passing tests. However, live kernel-level policy enforcement, TCP and file-write event capture, and full regression testing still require verification.
 
 The identified failures and integration dependencies have been reported to the respective team members. Further testing and report updates will be completed after the required fixes and integration are available.
+
+## 12. Kernel Runtime Verification – 23 December 2026
+
+Following Person 2's kernel test updates (commit `580697e`), additional runtime QA was performed on the Ubuntu 24.04 VM running kernel `7.0.0-44-generic`.
+
+### 12.1 BTF Availability
+
+Verified that the kernel BTF information required by fentry hooks is available:
+
+```bash
+ls -la /sys/kernel/btf/vmlinux
+```
+
+**Result:** BTF file present.
+
+### 12.2 Repeated Path Policy Tests
+
+Executed the following tests 10 consecutive times:
+
+- `test_root_path_rule`
+- `test_path_policy`
+
+**Result:** 2 passed in each run (20 individual test executions passed).
+
+### 12.3 Complete Kernel Test Module
+
+Executed:
+
+`sudo python3 -m pytest tests/test_kernel.py -q`
+
+**Result:**
+- Passed: 13
+- Failed: 0
+- Warnings: 46
+- Execution time: 40.87 seconds
+
+The tests covered eBPF program loading, process isolation, PID attachment and cleanup, IPv4 and IPv6 policy verdicts, filesystem path policies, and reload/unload behaviour.
+
+Warnings included BCC deprecation warnings and a Python fork-related warning.
+
+### 12.4 TCP Audit Test Status
+
+The TCP audit test in `tests/test_tcp_audit.py` is marked as an expected failure (`xfail`) because it still depends on Person 1's production TCP/file hook integration.
+
+### 12.5 QA Assessment
+
+The updated kernel test module and repeated path-policy tests passed successfully on the project VM.
+
+However, production kernel-level blocking and complete integration of Person 1's hooks remain separate verification tasks.
+
+**Status:** Kernel test module passed. Repeated path-policy verification passed. Further integration QA remains pending.
+
+### 12.6 Full Regression Test – 23 December 2026
+
+Executed the complete project test suite:
+
+`sudo python3 -m pytest tests/ -q`
+
+**Results:**
+- Passed: 113
+- Expected failures (xfail): 1
+- Unexpected failures: 0
+- Warnings: 50
+- Execution time: 148.78 seconds (2 minutes 28 seconds)
+
+The expected failure is the TCP audit test, which remains dependent on Person 1's production hook integration.
+
+**QA Assessment:** The complete test suite finished with 113 passing tests and no unexpected failures. TCP production integration and remaining packaging/security verification are still pending.

@@ -156,7 +156,7 @@ Person 4 maintains the following QA documents and test files:
 | `tests/test_tcp_audit.py` | Created; syntax-checked; runtime pending |
 | `tests/test_file_write_audit.py` | Pending hook integration |
 | `tests/regression_report.md` | Existing regression documentation; update after rerun |
-| `docs/qa_report.md` | Updated and pushed |
+| `docs/qa_report.md` | Updated locally; latest runtime results added, not yet pushed |
 | `tests/policy_qa_report.md` | Updated with 52 passing policy tests and pushed |
 | `docs/security_audit.md` | Security findings documentation to be completed |
 | `latency.py` | Benchmark results recorded |
@@ -182,3 +182,47 @@ The objective is to:
 - Prepare KernelGuard for final review and demonstration.
 
 **Overall status:** Week 2 QA activities are in progress. Policy unit testing and documentation updates have been completed. Several runtime integration and regression checks remain pending.
+
+### 13. Kernel Runtime Verification – 23 December 2026
+
+Following Person 2's kernel test updates (commit `580697e`), additional runtime QA was completed on the Ubuntu 24.04 VM running kernel `7.0.0-44-generic`.
+
+**BTF availability:**
+- Verified `/sys/kernel/btf/vmlinux` exists.
+- BTF information required for fentry hooks is available.
+
+**Repeated path-policy testing:**
+- Tests: `test_root_path_rule` and `test_path_policy`.
+- Repeated 10 consecutive times.
+- Result: 2 passed in every run (20 individual test executions passed).
+
+**Complete kernel test module:**
+- Command: `sudo python3 -m pytest tests/test_kernel.py -q`
+- Passed: 13
+- Failed: 0
+- Warnings: 46
+- Execution time: 40.87 seconds.
+
+**Remaining work:**
+- TCP audit runtime verification depends on Person 1's hook integration.
+- File-write audit runtime verification remains pending.
+- Production kernel-level blocking and full regression testing require separate verification.
+
+**Status:** Kernel test module and repeated path-policy tests passed on the project VM.
+
+### 14. Full Regression Test – 23 December 2026
+
+Executed the complete project test suite:
+
+`sudo python3 -m pytest tests/ -q`
+
+**Results:**
+- Passed: 113
+- Expected failures (xfail): 1
+- Unexpected failures: 0
+- Warnings: 50
+- Execution time: 148.78 seconds (2 minutes 28 seconds)
+
+The expected failure is the TCP audit test, which remains dependent on Person 1's production hook integration.
+
+**Status:** Full regression testing completed with no unexpected failures. TCP production integration, file-write audit QA, and packaging verification remain pending.
