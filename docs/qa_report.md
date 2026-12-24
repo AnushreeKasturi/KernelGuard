@@ -260,3 +260,38 @@ Executed the complete project test suite:
 The expected failure is the TCP audit test, which remains dependent on Person 1's production hook integration.
 
 **QA Assessment:** The complete test suite finished with 113 passing tests and no unexpected failures. TCP production integration and remaining packaging/security verification are still pending.
+
+## 13. Independent Filesystem Enforcement QA – 24 December 2026
+
+Person 4 independently tested the filesystem LSM enforcement implementation from Person 1's `person-1-kernel-hooks` branch.
+
+**Implementation tested:** Commit `1d8004b` (includes filesystem enforcement commit `2156333`).
+
+**Environment:** Ubuntu 24.04 VM, Linux kernel `7.0.0-44-generic`, Python 3.12.3, BCC 0.37.0.
+
+### 13.1 Runtime Test Results
+
+Executed:
+
+- `test_file_allow_permits_write`
+- `test_file_deny_blocks_write`
+
+**Command:** `sudo python3 -m pytest tests/test_policy_enforcement.py::test_file_allow_permits_write tests/test_policy_enforcement.py::test_file_deny_blocks_write -v -s`
+
+**Result: 2 xpassed, 0 failures, 9 warnings in 12.23 seconds.**
+
+Both tests passed their assertions:
+- Allowed-file test: writing to the allowed directory succeeded.
+- Denied-file test: writing to the denied directory was blocked, and the test's denial assertions passed.
+
+The tests remain marked `xfail`; XPASS indicates that the expected functionality is now passing.
+
+### 13.2 QA Assessment
+
+Independent Ubuntu VM testing confirms that filesystem ALLOW and DENY enforcement works through the `file_open` LSM hook and policy maps in the tested implementation.
+
+The separate `vfs_write` hook remains audit-only.
+
+TCP CONNECT enforcement testing remains pending further confirmation from Person 1. No network enforcement result is claimed in this report.
+
+**Status:** Filesystem enforcement independently verified by Person 4. TCP CONNECT verification pending.
