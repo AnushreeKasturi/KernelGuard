@@ -167,3 +167,46 @@ int kprobe__vfs_write(
 
     return 0;
 }
+
+/* Enforce filesystem policy when a file is opened. */
+LSM_PROBE(file_open, struct file *file, int ret)
+{
+    /* Preserve a denial from an earlier LSM. */
+    if (ret)
+        return ret;
+
+    if (!file || !kg_should_trace())
+        return 0;
+
+    char path[KG_PATH_LEN] = {};
+
+    long len = bpf_d_path(
+        (struct path *)&file->f_path,
+        path,
+        sizeof(path)
+    );
+
+    if (len < 0)
+        return 0;
+
+    int verdict = kg_path_verdict(path);
+
+    struct kg_event *ev = kg_event_init(KG_EV_WRITE);
+
+    if (ev) {
+        ev->action = verdict;
+
+        bpf_probe_read_kernel_str(
+            ev->path,
+            sizeof(ev->path),
+            path
+        );
+
+        kg_events.perf_submit(ctx, ev, sizeof(*ev));
+    }
+
+    if (verdict == KG_ACT_BLOCK)
+        return -1; /* -EPERM */
+
+    return 0;
+}
