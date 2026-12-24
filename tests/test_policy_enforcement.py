@@ -81,7 +81,6 @@ def run_network_target(kg, port, result_file):
         with open({str(result_file)!r}, "w") as result:
             result.write(outcome)
     """)
-
     return kg.run_target([sys.executable, "-c", code])
 
 
@@ -101,11 +100,13 @@ def run_file_target(kg, target_file, result_file):
         with open({str(result_file)!r}, "w") as result:
             result.write(outcome)
     """)
-
     return kg.run_target([sys.executable, "-c", code])
 
 
-@pytest.mark.xfail(reason="requires P1 TCP enforcement hook integration", strict=False)
+@pytest.mark.xfail(
+    reason="requires P1 TCP enforcement hook integration",
+    strict=False,
+)
 def test_network_deny_blocks_connection(kg, tmp_path):
     server, thread, accepted = start_local_server()
     result = tmp_path / "network_deny_result.txt"
@@ -132,7 +133,10 @@ def test_network_deny_blocks_connection(kg, tmp_path):
         thread.join(timeout=1)
 
 
-@pytest.mark.xfail(reason="requires P1 TCP audit hook integration", strict=False)
+@pytest.mark.xfail(
+    reason="requires P1 TCP audit hook integration",
+    strict=False,
+)
 def test_network_allow_permits_connection(kg, tmp_path):
     server, thread, accepted = start_local_server()
     result = tmp_path / "network_allow_result.txt"
@@ -159,12 +163,19 @@ def test_network_allow_permits_connection(kg, tmp_path):
         thread.join(timeout=1)
 
 
-@pytest.mark.xfail(reason="requires P1 filesystem enforcement hook integration", strict=False)
+@pytest.mark.xfail(
+    reason="requires P1 filesystem enforcement hook integration",
+    strict=False,
+)
 def test_file_deny_blocks_write(kg, tmp_path):
+    tmp_path = tmp_path.resolve()
+
     denied_dir = tmp_path / "denied"
     denied_dir.mkdir()
 
     target = denied_dir / "secret.txt"
+    target.write_text("original")
+
     result = tmp_path / "file_deny_result.txt"
 
     kg.load_policy(
@@ -174,7 +185,7 @@ def test_file_deny_blocks_write(kg, tmp_path):
     assert run_file_target(kg, target, result) == 0
 
     assert result.read_text() == "EPERM"
-    assert not target.exists()
+    assert target.read_text() == "original"
 
     events = [
         event for event in kg.seen
@@ -184,16 +195,26 @@ def test_file_deny_blocks_write(kg, tmp_path):
     assert any(event.action == "BLOCK" for event in events)
 
 
-@pytest.mark.xfail(reason="requires P1 filesystem audit hook integration", strict=False)
+@pytest.mark.xfail(
+    reason="requires P1 filesystem audit hook integration",
+    strict=False,
+)
 def test_file_allow_permits_write(kg, tmp_path):
+    tmp_path = tmp_path.resolve()
+
     allowed_dir = tmp_path / "allowed"
     allowed_dir.mkdir()
+
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
 
     target = allowed_dir / "output.txt"
     result = tmp_path / "file_allow_result.txt"
 
     kg.load_policy(
-        policy(fs=("deny", [str(allowed_dir)], []))
+        policy(
+            fs=("allow", [str(allowed_dir)], [str(other_dir)])
+        )
     )
 
     assert run_file_target(kg, target, result) == 0
