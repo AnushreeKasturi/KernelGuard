@@ -170,6 +170,29 @@ with EventLog("run.jsonl") as log, KernelGuardDaemon(on_event=log) as kg:
     kg.run_target(["python3", "untrusted.py"])
 ```
 
+## Is the policy actually enforced?
+
+Blocking needs two things: LSM hooks (`LSM_PROBE`) in the loaded program, and
+a kernel that runs BPF LSM programs. A kernel built with `CONFIG_BPF_LSM=y`
+but booted without `bpf` in its `lsm=` list still loads and attaches LSM
+programs without any error, but never calls them. Stock WSL2 is like this.
+On such a kernel, deny rules are logged as `BLOCK` but nothing is stopped.
+
+`load()` checks this and sets `kg.enforcing` (True/False) and
+`kg.enforcement_problem` (the reason, or None). To check, it reads
+`/sys/kernel/security/lsm`. If securityfs isn't mounted, it reads `lsm=` from
+`/proc/cmdline` instead, or `CONFIG_LSM` from the kernel config.
+`load_policy()` logs a warning when the policy is audit-only:
+
+```
+kernelguard: policy is AUDIT-ONLY, BLOCK verdicts are logged but not enforced:
+the kernel does not run BPF LSM programs ("bpf" is not in its active LSM list);
+boot with lsm=...,bpf to enable blocking
+```
+
+On WSL2, add `kernelCommandLine = lsm=landlock,lockdown,yama,integrity,apparmor,bpf`
+under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`.
+
 ## Known limitations
 
 - A PID-mode target can escape tracing by asking another process (for

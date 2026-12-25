@@ -171,3 +171,92 @@ def test_cli_requires_one_target():
         d._parse_args(["--all", "--pid", "1"])
     args = d._parse_args(["--isolation", "pid", "--", "python3", "x.py"])
     assert args.command == ["python3", "x.py"] and args.isolation == "pid"
+
+
+# -- is blocking actually enforced? --------------------------------------
+ALLOW_ALL = {"network": {"default": "allow", "allow": [], "deny": []},
+             "filesystem": {"default": "allow", "allow": [], "deny": []}}
+
+
+@pytest.mark.parametrize("content, expected", [
+    ("lockdown,capability,landlock,yama,apparmor,bpf\n", True),
+    ("capability,landlock,yama,safesetid,selinux\n", False),  # stock WSL2
+    ("capability,bpfilter\n", False),  # whole names only
+])
+def test_bpf_lsm_active(tmp_path, content, expected):
+    lsm = tmp_path / "lsm"
+    lsm.write_text(content)
+    assert d.bpf_lsm_active(str(lsm)) is expected
+
+
+def test_bpf_lsm_active_unknown(tmp_path):
+    missing = str(tmp_path / "missing")
+    assert d.bpf_lsm_active(missing, cmdline=missing, configs=[missing]) is None
+
+
+def test_bpf_lsm_falls_back_to_boot_config(tmp_path):
+    """securityfs is not mounted in WSL: use lsm= or CONFIG_LSM instead."""
+    missing = str(tmp_path / "missing")
+    cmd, cfg = tmp_path / "cmdline", tmp_path / "config"
+    cfg.write_text('CONFIG_BPF_LSM=y\nCONFIG_LSM="landlock,lockdown,yama,selinux"\n')
+    cmd.write_text("initrd=\\initrd.img panic=-1\n")
+    assert d.bpf_lsm_active(missing, cmdline=str(cmd), configs=[str(cfg)]) is False
+    cmd.write_text("panic=-1 lsm=landlock,yama,bpf\n")  # lsm= overrides CONFIG_LSM
+    assert d.bpf_lsm_active(missing, cmdline=str(cmd), configs=[str(cfg)]) is True
+
+
+def test_bpf_lsm_reads_gzipped_config(tmp_path):
+    import gzip
+    missing = str(tmp_path / "missing")
+    gz = tmp_path / "config.gz"
+    with gzip.open(gz, "wt") as f:
+        f.write('CONFIG_LSM="lockdown,yama,bpf"\n')
+    assert d.bpf_lsm_active(missing, cmdline=missing, configs=[str(gz)]) is True
+
+
+def lsm_file(tmp_path, content):
+    lsm = tmp_path / "lsm"
+    lsm.write_text(content)
+    return str(lsm)
+
+
+def test_detects_lsm_hooks_in_source(tmp_path, cgroot):
+    src = tmp_path / "prog.bpf.c"
+    src.write_text('#include "kg_common.h"\nLSM_PROBE(file_open, struct file *f) { return 0; }\n')
+    k = d.KernelGuardDaemon(source=str(src), bpf_factory=FakeBPF, cgroup_root=cgroot)
+    k.load()
+    assert k.has_lsm_hooks
+    k.cleanup()
+
+
+def test_enforcing_needs_hooks_and_bpf_lsm(kg, tmp_path):
+    on = lsm_file(tmp_path, "capability,bpf")
+    kg.has_lsm_hooks = False
+    assert not kg._check_enforcement(on)
+    assert "no LSM hooks" in kg.enforcement_problem
+
+    kg.has_lsm_hooks = True
+    assert kg._check_enforcement(on) and kg.enforcement_problem is None
+
+    assert not kg._check_enforcement(lsm_file(tmp_path, "capability,selinux"))
+    assert "lsm=...,bpf" in kg.enforcement_problem
+
+    missing = str(tmp_path / "missing")
+    assert not kg._check_enforcement(missing, cmdline=missing, configs=[missing])
+    assert "cannot tell" in kg.enforcement_problem
+
+
+def test_audit_only_policy_warns(kg, tmp_path, caplog):
+    kg.has_lsm_hooks = True
+    kg._check_enforcement(lsm_file(tmp_path, "capability,selinux"))
+    with caplog.at_level("WARNING", logger="kernelguard.daemon"):
+        kg.load_policy(ALLOW_ALL)
+    assert "AUDIT-ONLY" in caplog.text
+
+
+def test_enforced_policy_does_not_warn(kg, tmp_path, caplog):
+    kg.has_lsm_hooks = True
+    kg._check_enforcement(lsm_file(tmp_path, "capability,bpf"))
+    with caplog.at_level("WARNING", logger="kernelguard.daemon"):
+        kg.load_policy(ALLOW_ALL)
+    assert "AUDIT-ONLY" not in caplog.text

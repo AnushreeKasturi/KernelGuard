@@ -44,6 +44,7 @@ CFG_PIDNS_DEV, CFG_PIDNS_INO = 4, 5
 CFG_POLICY, CFG_NET_DENY, CFG_FS_DENY = 6, 7, 8
 MODES = {"all": MODE_ALL, "pid": MODE_PID, "cgroup": MODE_CGROUP}
 
+LSM_LIST = "/sys/kernel/security/lsm"
 DRAIN_POLLS = 3  # perf-buffer polls after the target exits, to catch stragglers
 
 
@@ -77,6 +78,46 @@ def _pid_namespace():
     return os.major(st.st_dev) << 20 | os.minor(st.st_dev), st.st_ino
 
 
+def _configured_lsms(cmdline="/proc/cmdline", configs=None):
+    """The LSM list the kernel booted with, for when securityfs is not mounted:
+    lsm= on the command line wins, else CONFIG_LSM from the kernel config."""
+    try:
+        with open(cmdline) as f:
+            for arg in f.read().split():
+                if arg.startswith("lsm="):
+                    return arg[4:].split(",")
+    except OSError:
+        pass
+    if configs is None:
+        configs = [f"/boot/config-{os.uname().release}", "/proc/config.gz"]
+    for path in configs:
+        try:
+            if path.endswith(".gz"):
+                import gzip
+                f = gzip.open(path, "rt")
+            else:
+                f = open(path)
+            with f:
+                for line in f:
+                    if line.startswith("CONFIG_LSM="):
+                        return line.split("=", 1)[1].strip().strip('"').split(",")
+        except OSError:
+            continue
+    return None
+
+
+def bpf_lsm_active(lsm_list=LSM_LIST, cmdline="/proc/cmdline", configs=None):
+    """True if the kernel runs BPF LSM programs, False if it does not, None if
+    that cannot be found out."""
+    try:
+        with open(lsm_list) as f:
+            return "bpf" in f.read().strip().split(",")
+    except OSError:
+        pass  # securityfs is often not mounted, e.g. in WSL
+    lsms = _configured_lsms(cmdline, configs)
+    return None if lsms is None else "bpf" in lsms
+
+
 class KernelGuardDaemon:
     def __init__(self, source=DEFAULT_SOURCE, on_event=None, on_lost=None,
                  follow_forks=True, cflags=None, bpf_factory=None,
@@ -98,6 +139,9 @@ class KernelGuardDaemon:
         self._stop = False
         self._events_open = False
         self._old_handlers = {}
+        self.has_lsm_hooks = False
+        self.enforcing = False
+        self.enforcement_problem = None
 
     # -- loading ----------------------------------------------------------
     def load(self):
@@ -107,9 +151,10 @@ class KernelGuardDaemon:
         if not os.path.exists(self.source):
             raise DaemonError(f"eBPF source not found: {self.source}")
         log.info("compiling and attaching %s", self.source)
+        text = _read_source(self.source)
+        self.has_lsm_hooks = "LSM_PROBE(" in text
         try:
-            self.bpf = factory(text=_read_source(self.source),
-                               cflags=[f"-I{BPF_DIR}", *self.cflags])
+            self.bpf = factory(text=text, cflags=[f"-I{BPF_DIR}", *self.cflags])
         except Exception as e:
             raise DaemonError(f"failed to load eBPF program: {e}") from e
         dev, ino = _pid_namespace()
@@ -118,7 +163,31 @@ class KernelGuardDaemon:
         self._set_cfg(CFG_SELF, os.getpid())
         self._set_cfg(CFG_FOLLOW_FORKS, 1 if self.follow_forks else 0)
         self.set_mode("all")
+        self._check_enforcement()
         return self
+
+    def _check_enforcement(self, lsm_list=None, **probe):
+        """Work out whether BLOCK verdicts actually stop anything.
+
+        BPF LSM programs load and attach fine on a kernel that was built with
+        CONFIG_BPF_LSM but not booted with "bpf" in its lsm= list (stock WSL2
+        is one): they simply never run. Without this check, a policy looks
+        enforced while only being audited."""
+        active = bpf_lsm_active(lsm_list or LSM_LIST, **probe)
+        if not self.has_lsm_hooks:
+            problem = "the loaded eBPF program has no LSM hooks"
+        elif active is False:
+            problem = ("the kernel does not run BPF LSM programs (\"bpf\" is "
+                       "not in its active LSM list); boot with lsm=...,bpf "
+                       "to enable blocking")
+        elif active is None:
+            problem = ("cannot tell whether the kernel runs BPF LSM programs; "
+                       "blocking may not work")
+        else:
+            problem = None
+        self.enforcing = self.has_lsm_hooks and active is True
+        self.enforcement_problem = problem
+        return self.enforcing
 
     def _table(self, name):
         if self.bpf is None:
@@ -191,6 +260,9 @@ class KernelGuardDaemon:
             raise DaemonError(f"failed to load policy: {e}") from e
         log.info("policy loaded: %d kernel rules",
                  sum(len(r) for r in rules.values()))
+        if not self.enforcing:
+            log.warning("policy is AUDIT-ONLY, BLOCK verdicts are logged but "
+                        "not enforced: %s", self.enforcement_problem)
 
     def unload_policy(self):
         """Go back to logging only."""
