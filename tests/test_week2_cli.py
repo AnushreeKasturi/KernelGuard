@@ -29,6 +29,10 @@ class FakeDaemon:
         self.loaded_policy = None
         self.load_policy_called = False
 
+        # Enforcement status
+        self.enforcing = True
+        self.enforcement_problem = None
+
     def __enter__(self):
         return self
 
@@ -78,7 +82,7 @@ def test_missing_script(capsys):
 
 
 # 3. Test successful script execution without policy
-def test_successful_script_execution(monkeypatch, tmp_path):
+def test_successful_script_execution(monkeypatch, tmp_path, capsys):
     script = tmp_path / "test_script.py"
     script.write_text("print('Hello KernelGuard')")
 
@@ -94,6 +98,8 @@ def test_successful_script_execution(monkeypatch, tmp_path):
 
     result = cli.run_script(args)
 
+    captured = capsys.readouterr()
+
     assert result == 0
     assert fake_daemon.received_command == [
         sys.executable,
@@ -101,6 +107,7 @@ def test_successful_script_execution(monkeypatch, tmp_path):
     ]
     assert fake_daemon.received_isolation == "cgroup"
     assert fake_daemon.load_policy_called is False
+    assert "[AUDIT-ONLY]" not in captured.out
 
 
 # 4. Test script execution with PID isolation
@@ -166,6 +173,7 @@ def test_policy_loading_and_daemon_integration(
     assert "Policy loaded and validated" in captured.out
     assert fake_daemon.load_policy_called is True
     assert fake_daemon.loaded_policy is expected_policy
+    assert "[AUDIT-ONLY]" not in captured.out
 
 
 # 6. Test invalid policy
@@ -249,7 +257,7 @@ def test_block_network_loads_default_policy(
     assert loaded_paths == [str(default_policy_file)]
     assert fake_daemon.load_policy_called is True
     assert fake_daemon.loaded_policy is expected_policy
-    assert "Policy decisions will be reported" in captured.out
+    assert "[AUDIT-ONLY]" not in captured.out
 
 
 # 8. Test custom policy takes priority over default network policy
@@ -304,7 +312,7 @@ def test_custom_policy_takes_priority(
     assert fake_daemon.loaded_policy is expected_policy
 
 
-# 9. Test filesystem reporting notice
+# 9. Test filesystem reporting without a loaded policy
 def test_block_filesystem_notice(
     monkeypatch, tmp_path, capsys
 ):
@@ -329,16 +337,33 @@ def test_block_filesystem_notice(
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Policy decisions will be reported" in captured.out
+    assert "[AUDIT-ONLY]" not in captured.out
     assert fake_daemon.load_policy_called is False
 
 
-# 10. Test non-zero script exit code
-def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
+# 10. Test AUDIT-ONLY warning when enforcement is disabled
+def test_audit_only_warning(
+    monkeypatch, tmp_path, capsys
+):
     script = tmp_path / "test_script.py"
-    script.write_text("raise SystemExit(2)")
+    script.write_text("print('Audit-only test')")
 
-    fake_daemon = FakeDaemon(exit_code=2)
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text("{}")
+
+    expected_policy = object()
+
+    monkeypatch.setattr(
+        cli.SecurityPolicy,
+        "load",
+        lambda path: expected_policy,
+    )
+
+    fake_daemon = FakeDaemon()
+    fake_daemon.enforcing = False
+    fake_daemon.enforcement_problem = (
+        "Required kernel support unavailable"
+    )
 
     monkeypatch.setattr(
         cli,
@@ -346,9 +371,25 @@ def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
         lambda on_event=None: fake_daemon,
     )
 
-    args = make_args(script=str(script))
+    args = make_args(
+        script=str(script),
+        policy=str(policy_file),
+    )
 
     result = cli.run_script(args)
+    captured = capsys.readouterr()
+
+# 11. Test non-zero script exit code
+    script = tmp_path / "test_script.py"
+    script.write_text("raise SystemExit(2)")
+    fake_daemon = FakeDaemon(exit_code=2)
+    monkeypatch.setattr(
+        cli,
+        "KernelGuardDaemon",
+    )
+
+    args = make_args(script=str(script))
+
 
     captured = capsys.readouterr()
 
@@ -356,7 +397,7 @@ def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
     assert "Script exited with code 2" in captured.out
 
 
-# 11. Test daemon error handling
+# 12. Test daemon error handling
 def test_daemon_error(monkeypatch, tmp_path, capsys):
     script = tmp_path / "test_script.py"
     script.write_text("print('Daemon error test')")
@@ -380,7 +421,7 @@ def test_daemon_error(monkeypatch, tmp_path, capsys):
     assert "Daemon startup failed" in captured.err
 
 
-# 12. Test BLOCK event display
+# 13. Test BLOCK event display
 def test_display_blocked_event(capsys):
     class FakeEvent:
         action = "BLOCK"
@@ -396,7 +437,7 @@ def test_display_blocked_event(capsys):
     assert "Network connection blocked" in captured.out
 
 
-# 13. Test ALLOW event display
+# 14. Test ALLOW event display
 def test_display_allowed_event(capsys):
     class FakeEvent:
         action = "ALLOW"
@@ -410,3 +451,16 @@ def test_display_allowed_event(capsys):
 
     assert "[EVENT]" in captured.out
     assert "Network connection allowed" in captured.out
+    result = cli.run_script(args)
+        lambda on_event=None: fake_daemon,
+
+
+def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
+
+
+    assert "Required kernel support unavailable" in captured.out
+    assert "[AUDIT-ONLY]" in captured.out
+    assert fake_daemon.load_policy_called is True
+    assert result == 0
+
+
