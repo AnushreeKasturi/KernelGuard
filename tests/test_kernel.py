@@ -58,7 +58,8 @@ def test_shipped_program_loads_and_traces():
     seen = []
     with KernelGuardDaemon(on_event=seen.append) as k:
         assert k.run_target(["/bin/sh", "-c", "/usr/bin/id >/dev/null; exit 3"]) == 3
-    assert [e.path for e in seen] == ["/bin/sh", "/usr/bin/id"]
+    # only EXEC: with LSM hooks the program also logs file opens
+    assert [e.path for e in seen if e.type == "EXEC"] == ["/bin/sh", "/usr/bin/id"]
 
 
 @pytest.mark.parametrize("isolation", ["cgroup", "pid"])
