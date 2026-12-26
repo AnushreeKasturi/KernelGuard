@@ -1,4 +1,5 @@
 
+
 import argparse
 import sys
 from pathlib import Path
@@ -114,13 +115,6 @@ def run_script(args):
             )
             return 1
 
-    if args.block_network or args.block_filesystem:
-         print(
-            f"{YELLOW}[NOTICE] Policy decisions will be reported. "
-            f"Actual kernel-level blocking requires enforcement "
-            f"support from the eBPF hooks.{RESET}"
-        )
-        
     command = [sys.executable, str(script.resolve())]
 
     try:
@@ -131,6 +125,13 @@ def run_script(args):
             # Load policy rules into the kernel maps
             if policy is not None:
                 daemon.load_policy(policy)
+
+            # Display enforcement status
+            if not daemon.enforcing:
+                print(
+                    f"{YELLOW}[AUDIT-ONLY] "
+                    f"{daemon.enforcement_problem}{RESET}"
+                )
 
             # Execute the target script
             exit_code = daemon.run_target(
