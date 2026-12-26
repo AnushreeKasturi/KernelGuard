@@ -184,14 +184,16 @@ static __always_inline int kg_net4_verdict(u32 daddr)
     return kg_cfg(KG_CFG_NET_DENY) ? KG_ACT_BLOCK : KG_ACT_ALLOW;
 }
 
-/* daddr: kernel pointer to the 16 address bytes. Returns KG_ACT_*. */
+/* daddr: kernel pointer to the 16 address bytes. Returns KG_ACT_*, or -1 if
+ * the address cannot be read. */
 static __always_inline int kg_net6_verdict(const void *daddr)
 {
     struct kg_net6_key key = { .prefixlen = 128 };
 
     if (!kg_cfg(KG_CFG_POLICY))
         return KG_ACT_ALLOW;
-    bpf_probe_read_kernel(&key.addr, sizeof(key.addr), daddr);
+    if (bpf_probe_read_kernel(&key.addr, sizeof(key.addr), daddr) < 0)
+        return -1;  /* unreadable address: callers treat < 0 as no verdict */
     if (kg_net6_deny.lookup(&key))
         return KG_ACT_BLOCK;
     if (kg_net6_allow.lookup(&key))
@@ -213,7 +215,8 @@ static __always_inline int kg_path_verdict(const char *path)
         return KG_ACT_BLOCK;
     __builtin_memset(key, 0, sizeof(*key));
     key->prefixlen = KG_PATH_LEN * 8;
-    bpf_probe_read_kernel_str(&key->path, sizeof(key->path), path);
+    if (bpf_probe_read_kernel_str(&key->path, sizeof(key->path), path) < 0)
+        return KG_ACT_BLOCK;  /* unreadable path: fail closed */
     if (kg_path_deny.lookup(key))
         return KG_ACT_BLOCK;
     if (kg_path_allow.lookup(key))
