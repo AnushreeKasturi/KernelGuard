@@ -28,7 +28,6 @@ def kg():
         yield daemon
 
 
-@pytest.mark.xfail(reason="needs P1 TCP/file hook integration", strict=False)
 def test_outgoing_tcp_connection_generates_audit_event(kg):
     """A target TCP connection should produce a CONNECT event with its port."""
 

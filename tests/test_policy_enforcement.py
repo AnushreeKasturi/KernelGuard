@@ -3,7 +3,7 @@
 Run on Ubuntu as root:
     sudo python3 -m pytest tests/test_policy_enforcement.py -v
 
-Initially xfailed until P1 integrates kernel enforcement hooks.
+These tests verify network and filesystem policy enforcement using kernel hooks.
 """
 
 import errno
@@ -20,7 +20,13 @@ pytest.importorskip("bcc")
 if not hasattr(os, "geteuid") or os.geteuid() != 0:
     pytest.skip("needs Linux root privileges", allow_module_level=True)
 
-from kernelguard.daemon import KernelGuardDaemon  # noqa: E402
+from kernelguard.daemon import KernelGuardDaemon, bpf_lsm_active  # noqa: E402
+
+needs_bpf_lsm = pytest.mark.skipif(
+    bpf_lsm_active() is not True,
+    reason="kernel does not run BPF LSM programs (add bpf to lsm=), "
+           "so blocking cannot be tested here",
+)
 
 
 @pytest.fixture
@@ -103,10 +109,7 @@ def run_file_target(kg, target_file, result_file):
     return kg.run_target([sys.executable, "-c", code])
 
 
-@pytest.mark.xfail(
-    reason="requires P1 TCP enforcement hook integration",
-    strict=False,
-)
+@needs_bpf_lsm
 def test_network_deny_blocks_connection(kg, tmp_path):
     server, thread, accepted = start_local_server()
     result = tmp_path / "network_deny_result.txt"
@@ -133,10 +136,6 @@ def test_network_deny_blocks_connection(kg, tmp_path):
         thread.join(timeout=1)
 
 
-@pytest.mark.xfail(
-    reason="requires P1 TCP audit hook integration",
-    strict=False,
-)
 def test_network_allow_permits_connection(kg, tmp_path):
     server, thread, accepted = start_local_server()
     result = tmp_path / "network_allow_result.txt"
@@ -163,10 +162,7 @@ def test_network_allow_permits_connection(kg, tmp_path):
         thread.join(timeout=1)
 
 
-@pytest.mark.xfail(
-    reason="requires P1 filesystem enforcement hook integration",
-    strict=False,
-)
+@needs_bpf_lsm
 def test_file_deny_blocks_write(kg, tmp_path):
     tmp_path = tmp_path.resolve()
 
@@ -195,10 +191,7 @@ def test_file_deny_blocks_write(kg, tmp_path):
     assert any(event.action == "BLOCK" for event in events)
 
 
-@pytest.mark.xfail(
-    reason="requires P1 filesystem audit hook integration",
-    strict=False,
-)
+@needs_bpf_lsm
 def test_file_allow_permits_write(kg, tmp_path):
     tmp_path = tmp_path.resolve()
 
