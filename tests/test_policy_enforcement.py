@@ -20,7 +20,13 @@ pytest.importorskip("bcc")
 if not hasattr(os, "geteuid") or os.geteuid() != 0:
     pytest.skip("needs Linux root privileges", allow_module_level=True)
 
-from kernelguard.daemon import KernelGuardDaemon  # noqa: E402
+from kernelguard.daemon import KernelGuardDaemon, bpf_lsm_active  # noqa: E402
+
+needs_bpf_lsm = pytest.mark.skipif(
+    bpf_lsm_active() is not True,
+    reason="kernel does not run BPF LSM programs (add bpf to lsm=), "
+           "so blocking cannot be tested here",
+)
 
 
 @pytest.fixture
@@ -103,6 +109,7 @@ def run_file_target(kg, target_file, result_file):
     return kg.run_target([sys.executable, "-c", code])
 
 
+@needs_bpf_lsm
 def test_network_deny_blocks_connection(kg, tmp_path):
     server, thread, accepted = start_local_server()
     result = tmp_path / "network_deny_result.txt"
@@ -155,6 +162,7 @@ def test_network_allow_permits_connection(kg, tmp_path):
         thread.join(timeout=1)
 
 
+@needs_bpf_lsm
 def test_file_deny_blocks_write(kg, tmp_path):
     tmp_path = tmp_path.resolve()
 
@@ -183,6 +191,7 @@ def test_file_deny_blocks_write(kg, tmp_path):
     assert any(event.action == "BLOCK" for event in events)
 
 
+@needs_bpf_lsm
 def test_file_allow_permits_write(kg, tmp_path):
     tmp_path = tmp_path.resolve()
 
