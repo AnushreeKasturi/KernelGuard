@@ -8,7 +8,7 @@
 
 **Original Date:** 14 December 2026
 
-**Updated:** 22 December 2026
+**Updated:** 28 December 2026
 
 ## 1. Objective
 
@@ -76,12 +76,12 @@ Activities:
 - Document Week 2 QA results.
 
 **Status:**
-- Earlier latency benchmarking included four recorded runs; the latest post-fix VM verification captured all 202 expected events with zero losses.
+- Latency benchmark captured all 202 expected events with zero losses in the recorded 23 December run.
 - PID and cgroup isolation testing passed, including target-program logging on the VM.
 - Policy unit testing completed with 52 passing tests.
-- TCP audit test created and syntax-checked.
-- File-write and network runtime testing pending hook integration.
-- Full regression completed: 113 passed, 1 expected failure (xfail), 0 unexpected failures.
+- TCP audit runtime test passed on the Ubuntu VM.
+- Network and filesystem ALLOW/DENY enforcement tests passed.
+- Final full regression on 28 December: 128 passed, 0 failed, 0 skipped, with 69 warnings.
 
 ### Week 3 – Security Testing
 
@@ -112,16 +112,16 @@ Planned activities:
 | Test ID | Test Scenario | Expected Result | Current Status |
 |---|---|---|---|
 | TC01 | Execute a monitored program | Execution event is detected | PASS – target-program logging verified on the VM |
-| TC02 | Write to a test file | WRITE event is detected | Pending integration |
-| TC03 | Connect to a restricted IP | Connection is handled according to policy | Pending runtime enforcement |
+| TC02 | Write to a test file | WRITE event is detected | Separate `vfs_write` audit verification not confirmed |
+| TC03 | Connect to a restricted IP | Connection is handled according to policy | PASS – network ALLOW/DENY enforcement verified |
 | TC04 | Monitor a specific PID | Only target process events are reported | PASS – PID and cgroup isolation verified on the VM |
-| TC05 | Execute an unauthorized program | Operation is denied according to policy | Pending enforcement verification |
-| TC06 | Perform multiple file writes | File-write events are detected and policy is enforced | Pending integration |
+| TC05 | Execute an unauthorized program | Operation is denied according to policy | Requires separate verification |
+| TC06 | Perform multiple file writes | File operation follows filesystem policy | PASS – filesystem ALLOW/DENY verified through `file_open`; separate WRITE-event audit verification remains open |
 | TC07 | Stop the daemon | Kernel probes are detached | Requires verification |
 | TC08 | Start the systemd service | Daemon starts successfully | Requires verification |
 | TC09 | Validate JSON policy | Valid policies are accepted and invalid policies rejected | PASS – unit testing |
 | TC10 | Test policy matching | ALLOW, DENY, and default behaviour are matched correctly | PASS – unit testing |
-| TC11 | Generate a TCP connection | CONNECT event with destination port is captured | Test prepared; runtime pending |
+| TC11 | Generate a TCP connection | CONNECT event with destination port is captured | PASS – TCP audit test passed on Ubuntu VM |
 | TC12 | Test cgroup isolation | Target process events are isolated correctly | PASS – target-program logging verified on the VM |
 
 ## 6. Event Delivery Delay Benchmarking
@@ -166,13 +166,15 @@ Coverage included:
 - DENY priority over ALLOW.
 - Default policy behaviour.
 
+**Verified runtime results:**
+- Network ALLOW and DENY enforcement tests passed.
+- Filesystem ALLOW and DENY enforcement tests passed through the `file_open` LSM hook.
+
 **Remaining verification:**
 - Runtime insertion and removal of policy-map entries.
-- Actual network ALLOW and DENY enforcement.
-- Actual filesystem ALLOW and DENY enforcement.
 - Default-deny behaviour in the running eBPF program.
 
-**Status:** Policy unit tests passed. Live kernel-level enforcement remains pending verification.
+**Status:** Policy unit tests and the tested network and filesystem enforcement cases passed. Policy-map lifecycle and default-deny behaviour still require separate verification.
 
 ## 8. Security Testing
 
@@ -189,21 +191,25 @@ Each test will record:
 Current security findings:
 - PID and cgroup isolation tests passed, including target-program logging on the VM.
 - Policy unit tests passed.
-- Live kernel-level policy enforcement has not been verified.
-- Reviewed file-write monitoring implementation is audit-only.
-- File-write blocking has not been verified.
-- TCP audit runtime testing is pending integration.
+- Network ALLOW/DENY enforcement passed through the `socket_connect` LSM hook.
+- Filesystem ALLOW/DENY enforcement passed through the `file_open` LSM hook.
+- TCP audit runtime test passed on the Ubuntu VM.
+- The `vfs_write` hook is audit-only; separate WRITE-event monitoring verification remains open.
+- Runtime policy-map insertion/removal and default-deny behaviour still require verification.
 
 ## 9. Known Issues and Limitations
 
-1. Live policy-map insertion and removal require runtime verification.
-2. Actual network and filesystem policy enforcement remains unverified.
-3. TCP and file-write audit hooks require integration into the Person 4 working branch.
+1. Runtime policy-map insertion and removal require verification.
+2. Default-deny behaviour in the running eBPF program requires verification.
+3. Separate `vfs_write` WRITE-event monitoring verification remains open; the hook is audit-only.
 4. Event-decoder compatibility with the updated eBPF event structure must be checked.
 5. eBPF testing requires compatible Linux kernel headers, BCC, and root privileges.
 6. Systemd packaging and lifecycle verification remain pending.
 
-**Resolved:** The latest benchmark captured all 202 expected events with zero losses. Target-program logging passed on the VM. The full regression suite completed with 113 passed, 1 expected failure, and 0 unexpected failures.
+**Resolved:**
+- Network and filesystem ALLOW/DENY enforcement tests passed.
+- TCP audit runtime test passed on the Ubuntu VM.
+- The 28 December full regression suite completed with 128 passed, 0 failed, and 0 skipped (69 warnings, 95.57 seconds).
 
 ## 10. Expected Outcome
 
@@ -220,7 +226,7 @@ KernelGuard should:
 
 All expected behaviours must be verified through appropriate unit, integration, and real-kernel tests before being reported as completed.
 
-## 11. Overall QA Status – 22 December 2026
+## 11. Overall QA Status – 22 December 2026 (Historical Snapshot)
 
 | QA Activity | Status |
 |---|---|
@@ -239,4 +245,27 @@ All expected behaviours must be verified through appropriate unit, integration, 
 | Systemd packaging verification | Pending |
 | Final security report | Pending |
 
-**Conclusion:** Week 2 QA has produced benchmark results, identified process-isolation issues, and verified policy unit tests. Remaining integration, runtime enforcement, regression, and packaging checks must be completed before final project validation.
+**Historical conclusion (22 December):** At that time, integration, runtime enforcement, regression, and packaging checks were still pending.
+
+## 12. Overall QA Status – 28 December 2026
+
+| QA Activity | Latest Status |
+|---|---|
+| Environment setup | Completed |
+| Test planning documentation | Updated |
+| Latency benchmarking | Completed – 202 events captured, 0 lost |
+| PID isolation | PASS |
+| Cgroup isolation | PASS |
+| Policy unit testing | PASS – 52 tests |
+| Network ALLOW/DENY enforcement | PASS |
+| Filesystem ALLOW/DENY enforcement through `file_open` | PASS |
+| TCP audit runtime test | PASS |
+| Separate `vfs_write` WRITE-event monitoring | Verification pending |
+| Policy-map insertion/removal | Verification pending |
+| Default-deny runtime behaviour | Verification pending |
+| Event-decoder compatibility | Verification pending |
+| Full regression suite | PASS – 128 passed, 0 failed, 0 skipped |
+| Systemd packaging and lifecycle | Pending |
+| Final security report | QA results documented; further open checks remain |
+
+**Current conclusion:** Core runtime enforcement and TCP audit tests passed, and the complete regression suite passed on the Ubuntu VM. Separate WRITE-event monitoring, policy-map lifecycle, default-deny behaviour, event-decoder compatibility, and systemd packaging still require verification before final project validation.

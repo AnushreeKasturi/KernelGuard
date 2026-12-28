@@ -18,8 +18,8 @@ Planned activities:
 **Current status:**
 - Person 1 shared an updated implementation containing a file-write monitoring hook.
 - The reviewed implementation is audit-only.
-- File-write blocking has not been verified.
-- Runtime QA testing is pending integration into the Person 4 working branch.
+- The `vfs_write` hook is audit-only; separate WRITE-event monitoring verification is not yet confirmed.
+- Filesystem ALLOW/DENY enforcement was verified through the `file_open` LSM hook.
 
 ### 3. Network Audit Testing
 
@@ -32,7 +32,7 @@ Planned activities:
 **Current status:**
 - `tests/test_tcp_audit.py` has been created.
 - Python syntax validation completed successfully.
-- Runtime testing is pending integration of the TCP hook into the Person 4 working branch.
+- Runtime TCP audit testing completed successfully on the Ubuntu VM.
 
 ### 4. Event Delivery Delay Benchmarking
 
@@ -75,17 +75,17 @@ Activities performed:
 
 Activities performed:
 - Executed the complete regression test suite after the kernel and BCC fixes.
-- Recorded the final results: 113 passed, 1 expected failure, and 0 unexpected failures.
+- Earlier regression run (23 December): 113 passed, 1 expected failure, and 0 unexpected failures.
 - Verified successful target-program logging on the VM.
 
-**Latest full regression results – 23 December 2026:**
-- Passed: 113
-- Expected failures (xfail): 1
-- Unexpected failures: 0
-- Warnings: 50
-- Execution time: 148.78 seconds (2 minutes 28 seconds)
+**Latest full regression results – 28 December 2026:**
+- Passed: 128
+- Failed: 0
+- Skipped: 0
+- Warnings: 69
+- Execution time: 95.57 seconds
 
-**Current status:** Full regression suite completed successfully with no unexpected failures.
+**Current status:** The complete regression suite passed successfully on the Ubuntu VM. The December 23 results are retained below as historical results.
 
 ### 7. Security Audit
 
@@ -98,8 +98,10 @@ Planned activities:
 **Current findings:**
 - PID and cgroup isolation testing passed, including target-program logging.
 - Policy unit tests passed.
-- Live kernel-level policy enforcement has not yet been verified.
-- File-write and network auditing require runtime integration testing.
+- Network ALLOW/DENY enforcement was verified successfully.
+- Filesystem ALLOW/DENY enforcement was verified successfully through the `file_open` LSM hook.
+- The TCP audit test passed on the Ubuntu VM.
+- The `vfs_write` hook is audit-only; separate file-write event-monitoring verification remains distinct from filesystem blocking tests.
 
 ### 8. Policy Enforcement Testing
 
@@ -135,10 +137,11 @@ The following components were identified:
 - `kernelguard/bpf/kg_common.h`: network and filesystem policy maps and verdict lookup functions.
 
 **Current status:**
-- Policy unit tests: PASS.
+- Policy unit tests: PASS (52 tests).
 - Source-level integration: reviewed.
-- Runtime policy-map insertion and removal: pending verification.
-- Actual network and filesystem ALLOW/DENY enforcement: pending verification.
+- Network ALLOW/DENY enforcement: PASS.
+- Filesystem ALLOW/DENY enforcement: PASS.
+- Runtime policy-map insertion and removal: requires separate verification.
 
 ### 9. Systemd Packaging
 
@@ -155,13 +158,13 @@ Person 4 maintains the following QA documents and test files:
 
 | File | Current status |
 |---|---|
-| `tests/test_tcp_audit.py` | Created; syntax-checked; runtime pending |
-| `tests/test_file_write_audit.py` | Pending hook integration |
-| `tests/regression_report.md` | Existing regression documentation; update after rerun |
-| `docs/qa_report.md` | Updated locally; latest runtime results added, not yet pushed |
-| `tests/policy_qa_report.md` | Updated with 52 passing policy tests and pushed |
-| `docs/security_audit.md` | Security findings documentation to be completed |
-| `latency.py` | Benchmark results recorded |
+| `tests/test_tcp_audit.py` | Runtime test executed and passed |
+| `tests/test_file_write_audit.py` | Dedicated audit test status still requires verification |
+| `tests/regression_report.md` | Check whether the final 128-test result needs to be added |
+| `docs/qa_report.md` | Final regression results documented and pushed to the `person-4` branch |
+| `tests/policy_qa_report.md` | Contains the earlier 52 passing policy unit-test results |
+| `docs/security_audit.md` | Review and update if security findings are maintained there |
+| `benchmarks/latency.py` | Event delivery benchmark |
 
 ### 11. Team Coordination
 
@@ -183,7 +186,7 @@ The objective is to:
 - Document verified results, limitations, and remaining issues.
 - Prepare KernelGuard for final review and demonstration.
 
-**Overall status:** Week 2 QA activities are in progress. Policy unit testing and documentation updates have been completed. Several runtime integration and regression checks remain pending.
+**Overall status:** Core runtime QA and full regression testing have been completed successfully on the Ubuntu VM. Network and filesystem policy enforcement, TCP audit, PID/cgroup isolation, and the full regression suite passed. Systemd packaging and any separately planned audit or policy-map lifecycle checks should remain open until independently verified.
 
 ### 13. Kernel Runtime Verification – 23 December 2026
 
@@ -227,4 +230,33 @@ Executed the complete project test suite:
 
 The expected failure is the TCP audit test, which remains dependent on Person 1's production hook integration.
 
-**Status:** Full regression testing completed with no unexpected failures. TCP production integration, file-write audit QA, and packaging verification remain pending.
+**Status:** Full regression testing completed with no unexpected failures. TCP audit runtime testing passed. Separate `vfs_write` file-write audit QA and packaging verification remain pending.
+
+### 15. Final Runtime QA and Regression Verification – 28 December 2026
+
+**Environment:** Ubuntu 24.04 VM, kernel `7.0.0-44-generic`, Python 3.12.3, pytest 7.4.4, BCC 0.37.0.
+
+**Source revision:** `main` – `317a30b` (PR #6 merged).
+
+**Full regression command:**
+
+`sudo python3 -m pytest -rs -v`
+
+**Results:**
+- Total tests: 128
+- Passed: 128
+- Failed: 0
+- Skipped: 0
+- Warnings: 69
+- Execution time: 95.57 seconds
+
+**Runtime enforcement verification:**
+- Network DENY: PASS.
+- Network ALLOW: PASS.
+- Filesystem DENY: PASS.
+- Filesystem ALLOW: PASS.
+- TCP audit event test: PASS.
+
+All five targeted network, filesystem, and TCP audit tests passed. No BPF LSM-related tests were skipped on the Ubuntu VM.
+
+**Conclusion:** Core runtime enforcement QA and full regression testing passed successfully. Systemd packaging and any separately planned audit or policy-map lifecycle checks remain subject to their own verification.
