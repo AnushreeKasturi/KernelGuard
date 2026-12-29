@@ -31,6 +31,7 @@ does (IDS) and can deny unauthorized calls with `-EPERM` (IPS).
 ## Quick start (controller only)
 
 ```
+sudo python3 -m kernelguard.daemon --check      # can this machine run it?
 sudo python3 -m kernelguard.daemon -- python3 untrusted.py
 sudo python3 -m kernelguard.daemon --pid 1234
 sudo python3 -m kernelguard.daemon --all --json

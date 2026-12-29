@@ -14,6 +14,7 @@ Standalone use, for testing the controller on its own:
     sudo python3 -m kernelguard.daemon -- python3 untrusted.py
     sudo python3 -m kernelguard.daemon --pid 1234
     sudo python3 -m kernelguard.daemon --all --json
+    sudo python3 -m kernelguard.daemon --check
     sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh
 """
 
@@ -475,12 +476,17 @@ def _parse_args(argv):
                    help="also append every event to FILE as JSON lines")
     p.add_argument("-q", "--quiet", action="store_true",
                    help="do not print events to the terminal")
+    p.add_argument("--check", action="store_true",
+                   help="check whether this machine can run KernelGuard, "
+                        "then exit")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("command", nargs=argparse.REMAINDER,
                    help="command to run under KernelGuard (after --)")
     args = p.parse_args(argv)
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
+    if args.check:
+        return args
     if bool(args.command) + (args.pid is not None) + args.all != 1:
         p.error("give exactly one of: a command after --, --pid PID, or --all")
     if args.quiet and not args.log_file:
@@ -492,6 +498,9 @@ def main(argv=None):
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="kernelguard: %(message)s", stream=sys.stderr)
+    if args.check:
+        from .doctor import report, run_checks
+        return report(run_checks())
     if os.geteuid() != 0:
         print("kernelguard: must run as root to load eBPF programs",
               file=sys.stderr)

@@ -128,6 +128,14 @@ Other calls: `watch_pid`, `unwatch_pid`, `watched_pids`, `watch_cgroup`,
 `new_cgroup`, `load_policy`, `unload_policy`, `spawn`, `wait_target`, `follow_pid`, `run_forever`, `stop`,
 `cleanup`.
 
+## Checking a machine
+
+Run `sudo python3 -m kernelguard.daemon --check` before anything else. It
+checks root, bcc, kernel headers (or the kheaders module), cgroup v2, BTF and
+BPF LSM. It prints one `[ OK ]`, `[WARN]` or `[FAIL]` line for each, and
+exits with 1 if KernelGuard cannot run. On stock WSL2 the only warning is
+BPF LSM, so policies are audit-only there.
+
 ## Standalone use
 
 ```
