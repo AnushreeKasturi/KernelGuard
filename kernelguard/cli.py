@@ -1,5 +1,6 @@
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
@@ -114,23 +115,26 @@ def run_script(args):
             )
             return 1
 
-    if args.block_network or args.block_filesystem:
-         print(
-            f"{YELLOW}[NOTICE] Policy decisions will be reported. "
-            f"Actual kernel-level blocking requires enforcement "
-            f"support from the eBPF hooks.{RESET}"
-        )
-        
     command = [sys.executable, str(script.resolve())]
 
     try:
         print(f"{CYAN}[INFO] Starting KernelGuard...{RESET}")
+
+        # Avoid displaying the daemon's duplicate audit-only warning.
+        logging.getLogger("kernelguard.daemon").setLevel(logging.ERROR)
 
         with KernelGuardDaemon(on_event=display_event) as daemon:
 
             # Load policy rules into the kernel maps
             if policy is not None:
                 daemon.load_policy(policy)
+
+            # Display enforcement status only when a policy is loaded
+            if policy is not None and not daemon.enforcing:
+                print(
+                    f"{YELLOW}[AUDIT-ONLY] "
+                    f"{daemon.enforcement_problem}{RESET}"
+                )
 
             # Execute the target script
             exit_code = daemon.run_target(
