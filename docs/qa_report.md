@@ -295,3 +295,24 @@ The separate `vfs_write` hook remains audit-only.
 TCP CONNECT enforcement testing remains pending further confirmation from Person 1. No network enforcement result is claimed in this report.
 
 **Status:** Filesystem enforcement independently verified by Person 4. TCP CONNECT verification pending.
+
+## 14. Final Full Regression – 28 December 2026
+
+**Environment:** Ubuntu 24.04 VM, kernel 7.0.0-44-generic, Python 3.12.3, pytest 7.4.4, BCC 0.37.0.
+
+**Source revision:** main – 317a30b (PR #6 merged).
+
+**Command:** `sudo python3 -m pytest -rs -v`
+
+**Final result:**
+- Total tests: 128
+- Passed: 128
+- Failed: 0
+- Skipped: 0
+- Warnings: 69
+- Execution time: 95.57 seconds
+
+**Enforcement verification:**
+All four policy enforcement tests (network DENY, network ALLOW, file DENY and file ALLOW) and the TCP audit test executed and passed. No BPF LSM-related tests were skipped.
+
+**Conclusion:** The full regression suite passed successfully on the Ubuntu VM. KernelGuard policy enforcement and TCP audit QA verification completed successfully.

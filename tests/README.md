@@ -93,34 +93,39 @@ Planned activities include:
 
 | Test ID | Status | Notes |
 |---|---|---|
-| TC01 | Pending | File-write runtime verification awaits hook integration and successful BPF loading. |
-| TC02 | Tested | Target-program execution logging passed on the VM. |
-| TC03 | Pending | TCP audit runtime verification awaits hook integration and successful BPF loading. |
-| TC04 | Tested | PID and cgroup isolation and target-program logging passed on the VM. |
-| TC05 | Tested | Latency measurements completed; results documented in the QA report. |
-| TC06 | Partially tested | 52 policy-related unit tests passed on Ubuntu; live kernel enforcement remains pending. |
-| TC07 | Tested | Full regression suite: 113 passed, 1 expected failure (xfail), 0 unexpected failures. |
+| TC01 | Partially verified | Filesystem ALLOW/DENY passed through the `file_open` LSM hook; separate `vfs_write` WRITE-event monitoring remains unverified. |
+| TC02 | PASS | Target-program execution logging passed on the VM. |
+| TC03 | PASS | TCP audit runtime test passed on the Ubuntu VM. |
+| TC04 | PASS | PID and cgroup isolation and target-program logging passed on the VM. |
+| TC05 | PASS | Latency benchmark captured 202 expected events with zero losses. |
+| TC06 | PASS | 52 policy unit tests, network/filesystem ALLOW/DENY enforcement, policy-map lifecycle, and default-deny checks passed. |
+| TC07 | PASS | Full regression suite on 28 December: 128 passed, 0 failed, 0 skipped, 69 warnings (95.57 seconds). |
 
 ### Important QA Limitations
 
-- The earlier BPF compilation failure caused by BCC 0.29.1 incompatibility
+- The earlier BPF compilation issue caused by BCC 0.29.1 incompatibility
   with kernel 7.0 headers was resolved by upgrading to BCC 0.37.0.
-- Person 1's reviewed TCP and file-write hook changes have not yet
-  been integrated into the Person 4 branch.
-- The file-write hook reviewed in Person 1's branch is audit-only;
-  actual write blocking has not been verified.
-- Runtime policy enforcement remains pending integration and testing.
-- Full regression validation completed on 23 December 2026: 113 passed,
-  1 expected failure (xfail), 0 unexpected failures.
+- Network ALLOW/DENY enforcement passed through the `socket_connect` LSM hook.
+- Filesystem ALLOW/DENY enforcement passed through the `file_open` LSM hook.
+- The `vfs_write` hook is audit-only; separate WRITE-event monitoring
+  verification remains open.
+- Policy-map insertion/removal passed: `test_policy_load_replace_unload` and `test_reload_and_unload`.
+- Network and filesystem default-deny checks passed: `test_network_policy` and `test_path_policy`.
+- Event-decoder compatibility passed: `tests/test_events.py::test_layout_matches_kg_common_h`.
+- Systemd packaging and lifecycle verification remain pending.
+- Final regression validation completed on 28 December 2026:
+  128 passed, 0 failed, 0 skipped, with 69 warnings in 95.57 seconds.
 
 ## 8. Conclusion
 
 The tests folder contains the QA documentation and test preparation
 for KernelGuard's monitoring, policy, and performance functionality.
 
-Policy unit testing, isolation checks, latency measurements, and full
-regression testing have been performed. TCP and file-write runtime
-verification and live policy enforcement remain pending.
+Policy unit testing, PID and cgroup isolation, latency benchmarking,
+TCP audit testing, network and filesystem ALLOW/DENY enforcement, and
+full regression testing have been completed successfully.
 
-Test results will be updated as the remaining integration and
-runtime verification activities are completed.
+Separate WRITE-event monitoring and systemd packaging checks remain open.
+
+Test results will be updated as the remaining verification activities
+are completed.
