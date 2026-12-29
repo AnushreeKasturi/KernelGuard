@@ -98,7 +98,7 @@ Planned activities include:
 | TC03 | PASS | TCP audit runtime test passed on the Ubuntu VM. |
 | TC04 | PASS | PID and cgroup isolation and target-program logging passed on the VM. |
 | TC05 | PASS | Latency benchmark captured 202 expected events with zero losses. |
-| TC06 | PASS with remaining checks | 52 policy unit tests and network/filesystem ALLOW/DENY enforcement tests passed; policy-map lifecycle and default-deny checks remain open. |
+| TC06 | PASS | 52 policy unit tests, network/filesystem ALLOW/DENY enforcement, policy-map lifecycle, and default-deny checks passed. |
 | TC07 | PASS | Full regression suite on 28 December: 128 passed, 0 failed, 0 skipped, 69 warnings (95.57 seconds). |
 
 ### Important QA Limitations
@@ -109,9 +109,9 @@ Planned activities include:
 - Filesystem ALLOW/DENY enforcement passed through the `file_open` LSM hook.
 - The `vfs_write` hook is audit-only; separate WRITE-event monitoring
   verification remains open.
-- Runtime policy-map insertion/removal and default-deny behaviour
-  require separate verification.
-- Event-decoder compatibility still requires checking.
+- Policy-map insertion/removal passed: `test_policy_load_replace_unload` and `test_reload_and_unload`.
+- Network and filesystem default-deny checks passed: `test_network_policy` and `test_path_policy`.
+- Event-decoder compatibility passed: `tests/test_events.py::test_layout_matches_kg_common_h`.
 - Systemd packaging and lifecycle verification remain pending.
 - Final regression validation completed on 28 December 2026:
   128 passed, 0 failed, 0 skipped, with 69 warnings in 95.57 seconds.
@@ -125,8 +125,7 @@ Policy unit testing, PID and cgroup isolation, latency benchmarking,
 TCP audit testing, network and filesystem ALLOW/DENY enforcement, and
 full regression testing have been completed successfully.
 
-Separate WRITE-event monitoring, policy-map lifecycle, default-deny,
-event-decoder compatibility, and systemd packaging checks remain open.
+Separate WRITE-event monitoring and systemd packaging checks remain open.
 
 Test results will be updated as the remaining verification activities
 are completed.

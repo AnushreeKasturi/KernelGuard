@@ -186,7 +186,7 @@ The objective is to:
 - Document verified results, limitations, and remaining issues.
 - Prepare KernelGuard for final review and demonstration.
 
-**Overall status:** Core runtime QA and full regression testing have been completed successfully on the Ubuntu VM. Network and filesystem policy enforcement, TCP audit, PID/cgroup isolation, and the full regression suite passed. Systemd packaging and any separately planned audit or policy-map lifecycle checks should remain open until independently verified.
+**Overall status:** Core runtime QA and full regression testing have been completed successfully on the Ubuntu VM. Network and filesystem policy enforcement, TCP audit, PID/cgroup isolation, policy-map lifecycle, default-deny behaviour, and event-decoder compatibility passed. Separate WRITE-event monitoring and systemd packaging remain open.
 
 ### 13. Kernel Runtime Verification – 23 December 2026
 
@@ -259,4 +259,4 @@ The expected failure is the TCP audit test, which remains dependent on Person 1'
 
 All five targeted network, filesystem, and TCP audit tests passed. No BPF LSM-related tests were skipped on the Ubuntu VM.
 
-**Conclusion:** Core runtime enforcement QA and full regression testing passed successfully. Systemd packaging and any separately planned audit or policy-map lifecycle checks remain subject to their own verification.
+**Conclusion:** Core runtime enforcement QA and full regression testing passed successfully. Policy-map lifecycle, default-deny behaviour, and event-decoder compatibility are verified. Separate WRITE-event monitoring and systemd packaging remain to be completed.

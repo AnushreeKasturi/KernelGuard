@@ -170,11 +170,13 @@ Coverage included:
 - Network ALLOW and DENY enforcement tests passed.
 - Filesystem ALLOW and DENY enforcement tests passed through the `file_open` LSM hook.
 
-**Remaining verification:**
-- Runtime insertion and removal of policy-map entries.
-- Default-deny behaviour in the running eBPF program.
+**Verified runtime results:**
+- Policy-map insertion, replacement, and removal: PASS - `tests/test_daemon.py::test_policy_load_replace_unload` and `tests/test_kernel.py::test_reload_and_unload`.
+- Network default-deny behaviour: PASS - `tests/test_kernel.py::test_network_policy`.
+- Filesystem default-deny behaviour: PASS - `tests/test_kernel.py::test_path_policy`.
+- Network ALLOW behaviour: PASS - `tests/test_policy_enforcement.py::test_network_allow_permits_connection`.
 
-**Status:** Policy unit tests and the tested network and filesystem enforcement cases passed. Policy-map lifecycle and default-deny behaviour still require separate verification.
+**Status:** Policy unit tests, policy-map lifecycle, default-deny behaviour, and tested network and filesystem enforcement cases passed.
 
 ## 8. Security Testing
 
@@ -195,14 +197,14 @@ Current security findings:
 - Filesystem ALLOW/DENY enforcement passed through the `file_open` LSM hook.
 - TCP audit runtime test passed on the Ubuntu VM.
 - The `vfs_write` hook is audit-only; separate WRITE-event monitoring verification remains open.
-- Runtime policy-map insertion/removal and default-deny behaviour still require verification.
+- Policy-map insertion/removal and default-deny behaviour passed the runtime tests listed above.
 
 ## 9. Known Issues and Limitations
 
-1. Runtime policy-map insertion and removal require verification.
-2. Default-deny behaviour in the running eBPF program requires verification.
+1. Runtime policy-map insertion and removal passed: `test_policy_load_replace_unload` and `test_reload_and_unload`.
+2. Network and filesystem default-deny behaviour passed: `test_network_policy` and `test_path_policy`.
 3. Separate `vfs_write` WRITE-event monitoring verification remains open; the hook is audit-only.
-4. Event-decoder compatibility with the updated eBPF event structure must be checked.
+4. Event-decoder compatibility passed: `tests/test_events.py::test_layout_matches_kg_common_h`.
 5. eBPF testing requires compatible Linux kernel headers, BCC, and root privileges.
 6. Systemd packaging and lifecycle verification remain pending.
 
@@ -261,11 +263,11 @@ All expected behaviours must be verified through appropriate unit, integration, 
 | Filesystem ALLOW/DENY enforcement through `file_open` | PASS |
 | TCP audit runtime test | PASS |
 | Separate `vfs_write` WRITE-event monitoring | Verification pending |
-| Policy-map insertion/removal | Verification pending |
-| Default-deny runtime behaviour | Verification pending |
-| Event-decoder compatibility | Verification pending |
+| Policy-map insertion/removal | PASS - `test_policy_load_replace_unload`; `test_reload_and_unload` |
+| Default-deny runtime behaviour | PASS - `test_network_policy`; `test_path_policy`; `test_network_allow_permits_connection` |
+| Event-decoder compatibility | PASS - `test_layout_matches_kg_common_h` |
 | Full regression suite | PASS – 128 passed, 0 failed, 0 skipped |
 | Systemd packaging and lifecycle | Pending |
 | Final security report | QA results documented; further open checks remain |
 
-**Current conclusion:** Core runtime enforcement and TCP audit tests passed, and the complete regression suite passed on the Ubuntu VM. Separate WRITE-event monitoring, policy-map lifecycle, default-deny behaviour, event-decoder compatibility, and systemd packaging still require verification before final project validation.
+**Current conclusion:** Core runtime enforcement and TCP audit tests passed, and the complete regression suite passed on the Ubuntu VM. Separate WRITE-event monitoring and systemd packaging still require verification before final project validation.
