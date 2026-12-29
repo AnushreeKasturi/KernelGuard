@@ -341,6 +341,7 @@ def test_block_filesystem_notice(
     assert fake_daemon.load_policy_called is False
 
 
+
 # 10. Test AUDIT-ONLY warning when enforcement is disabled
 def test_audit_only_warning(
     monkeypatch, tmp_path, capsys
@@ -377,20 +378,31 @@ def test_audit_only_warning(
     )
 
     result = cli.run_script(args)
+
     captured = capsys.readouterr()
 
+    assert "Required kernel support unavailable" in captured.out
+    assert "[AUDIT-ONLY]" in captured.out
+    assert fake_daemon.load_policy_called is True
+    assert result == 0
+
+
 # 11. Test non-zero script exit code
+def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
     script = tmp_path / "test_script.py"
     script.write_text("raise SystemExit(2)")
+
     fake_daemon = FakeDaemon(exit_code=2)
+
     monkeypatch.setattr(
         cli,
         "KernelGuardDaemon",
+        lambda on_event=None: fake_daemon,
     )
 
     args = make_args(script=str(script))
 
-
+    result = cli.run_script(args)
     captured = capsys.readouterr()
 
     assert result == 2
@@ -451,16 +463,5 @@ def test_display_allowed_event(capsys):
 
     assert "[EVENT]" in captured.out
     assert "Network connection allowed" in captured.out
-    result = cli.run_script(args)
-        lambda on_event=None: fake_daemon,
-
-
-def test_script_nonzero_exit(monkeypatch, tmp_path, capsys):
-
-
-    assert "Required kernel support unavailable" in captured.out
-    assert "[AUDIT-ONLY]" in captured.out
-    assert fake_daemon.load_policy_called is True
-    assert result == 0
 
 
