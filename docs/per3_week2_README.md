@@ -1,94 +1,102 @@
-# Week 2 – Policy Engine and CLI Integration
 
-## Project: KernelGuard – eBPF-Powered Runtime Security Sandbox
 
-**Role:** Person 3 – Policy & CLI Engineer  
-**Week:** 2
+# Week 2 – Policy and CLI Integration
 
-## 1. Overview
+## Overview
 
-During Week 2, I focused on developing the Python policy engine and extending the command-line interface (CLI) for KernelGuard.
+During Week 2, I worked as **Person 3 – Policy and CLI Engineer** on the KernelGuard project. The main objective was to integrate security policies with the KernelGuard daemon and provide a command-line interface for executing scripts under runtime monitoring.
 
-The main objective was to implement JSON-based security policies that define which network connections and filesystem paths should be allowed or denied.
+## Work Completed
 
-## 2. Work Completed
+### 1. Policy Integration
+- Integrated JSON-based security policy loading.
+- Added policy validation before execution.
+- Supported network and filesystem policy rules.
+- Connected policy loading with the KernelGuard daemon through `daemon.load_policy()`.
+- Integrated policy-map conversion to prepare policy rules for eBPF maps.
 
-### Policy Engine (`kernelguard/policy.py`)
+### 2. Command-Line Interface
 
-- Implemented JSON policy loading.
-- Added policy structure validation.
-- Implemented IPv4 and IPv6 address validation.
-- Added CIDR-based network policy matching.
-- Implemented filesystem path matching.
-- Added ALLOW and DENY rule evaluation.
-- Ensured that DENY rules take priority over ALLOW rules.
-- Implemented default policy behaviour when no rule matches.
+Implemented the `kernelguard run` command with the following options:
 
-### Policy Map Integration (`kernelguard/policy_maps.py`)
+| Option | Description |
+|---|---|
+| `--policy` | Loads a custom JSON security policy. |
+| `--block-network` | Automatically loads the default network-deny policy when no custom policy is provided. |
+| `--block-filesystem` | Requests filesystem policy reporting. |
+| `--isolation` | Supports `cgroup` and `pid` isolation modes. |
 
-- Converted network rules into IPv4 and IPv6 LPM trie keys.
-- Converted filesystem rules into path-prefix keys.
-- Separated allow and deny rules into their respective kernel maps.
-- Prepared policy data for integration with the Python daemon and eBPF maps.
+### 3. Policy Examples
 
-### CLI Integration (`kernelguard/cli.py`)
+Created example policy files:
 
-- Developed the command-line interface structure.
-- Added argument parsing for KernelGuard commands.
-- Connected CLI functionality with the policy and daemon modules.
-- Added user-friendly status and event messages.
+- `policies/allow_only_localhost.json`
+- `policies/block_all_network.json`
 
-### Example Policy Files
+These demonstrate network access control using configurable policy rules.
 
-Created example JSON policy configurations:
+### 4. Enforcement Status and Event Reporting
 
-- `allow-only-localhost.json`
-- `block-all-network.json`
+- Integrated daemon enforcement-status reporting into the CLI.
+- Added an `[AUDIT-ONLY]` warning when a loaded policy cannot be enforced.
+- Displayed the enforcement reason provided by the daemon.
+- Avoided duplicate audit-only warnings.
+- Added readable terminal output for BLOCK and ALLOW events.
 
-These demonstrate how network and filesystem access rules can be configured.
+### 5. Error Handling
 
-## 3. Testing
+Implemented handling for:
+- Missing target scripts.
+- Invalid or unreadable policy files.
+- Daemon startup and execution errors.
+- Non-zero script exit codes.
 
-Implemented and executed policy and CLI tests.
+## Testing and Validation
 
-Test command:
+Updated `tests/test_week2_cli.py` to cover CLI functionality and daemon integration.
 
-```bash
-py -m pytest tests/test_policy.py -v
-```
+The tests cover:
+- CLI argument parsing.
+- Script execution.
+- PID and cgroup isolation selection.
+- Policy loading and daemon integration.
+- Invalid policy handling.
+- Default network policy loading.
+- Custom policy priority.
+- Audit-only status reporting.
+- Daemon error handling.
+- BLOCK and ALLOW event display.
 
-The original policy test suite completed successfully with 15 passing tests.
+**Latest reported regression results:**
+- 128 tests passed.
+- 0 tests failed.
+- 0 tests skipped.
 
-Additional validation and matching test files were prepared for further testing.
+The team lead also confirmed:
+- Week 2 CLI tests: 14/14 passed.
+- Full WSL test suite: 126 passed, 3 skipped, 0 failed.
+- Plain script execution did not display an unnecessary AUDIT-ONLY warning.
+- `--block-network` displayed one clear AUDIT-ONLY warning when enforcement was unavailable.
 
-## 4. Technologies and Concepts Used
+## Key Learning Outcomes
 
-- Python
-- JSON
-- Argparse
-- IP Address Handling (`ipaddress`)
-- Filesystem Path Handling (`os.path`)
-- ctypes
-- eBPF Policy Maps
-- Longest Prefix Match (LPM) Tries
-- Pytest
-- Git and GitHub
+- Understood how JSON security policies are loaded and validated.
+- Learned how the CLI communicates with the daemon.
+- Gained practical experience integrating Python code with eBPF-based security components.
+- Understood the difference between policy loading, policy evaluation and kernel-level enforcement.
+- Improved Python testing, error handling and Git-based collaboration.
+- Learned how to report enforcement limitations clearly instead of assuming that policy loading guarantees enforcement.
 
-## 5. Integration Status
+## Pending Verification
 
-The Python policy engine and JSON-to-kernel map conversion have been implemented.
+The following areas were identified for additional independent runtime QA:
 
-The daemon contains the integration logic for loading policy rules into eBPF maps. Full kernel-level enforcement and end-to-end integration still require verification with the eBPF hooks.
+- Policy-map insertion and removal.
+- Default-deny behaviour.
 
-## 6. Outcome
+The `--block-filesystem` option also remains a possible enhancement area because it does not yet load a dedicated default filesystem policy.
 
-Successfully developed the core Python policy and CLI components for KernelGuard.
+## Conclusion
 
-The implementation provides a structured foundation for configurable network and filesystem security policies and prepares the project for further daemon and eBPF integration testing.
+Week 2 focused on connecting the policy engine with the KernelGuard daemon and developing a functional CLI. The implementation was integrated with the main branch and passed the reported CLI and regression tests. This work established the policy-management and command-execution interface required for the KernelGuard runtime security sandbox.
 
-## 7. Next Steps
-
-- Verify policy integration with the eBPF kernel hooks.
-- Perform end-to-end testing with the daemon.
-- Validate network and filesystem policy behaviour at runtime.
-- Address integration issues identified during team review.
