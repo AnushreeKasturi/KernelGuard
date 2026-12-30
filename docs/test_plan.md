@@ -1,273 +1,233 @@
-# KernelGuard – Test Plan
-
-**Project:** KernelGuard – Linux Security Monitoring and Protection System
-
-**Role:** Person 4 – Packaging and Security QA
-
-**Prepared by:** Marimganti Lakshmi Sahana
-
-**Original Date:** 14 December 2026
-
-**Updated:** 28 December 2026
+# KernelGuard – Security QA Test Plan
 
 ## 1. Objective
 
-The objective of this test plan is to verify that KernelGuard correctly monitors process activities, detects unauthorized operations, applies security policies, and generates appropriate security events.
+The objective of this test plan is to verify KernelGuard's installation, systemd packaging, event monitoring, policy handling, process isolation, security behaviour, and runtime stability.
 
-Testing also covers process isolation, performance, daemon lifecycle, regression behaviour, and systemd packaging.
+Testing is performed on a real Linux environment using eBPF and BCC wherever kernel-level verification is required.
 
-## 2. Scope of Testing
+**Testing note:** Detection, policy matching, and actual kernel-level enforcement are tested separately. A successful unit test alone does not establish that an operation is blocked by the running eBPF program.
 
-The following functionalities are included:
-
-1. Process execution monitoring (`execve`).
-2. Network connection monitoring (`tcp_connect`).
-3. Filesystem write monitoring (`vfs_write`).
-4. Process ID (PID) filtering.
-5. Cgroup-based process isolation.
-6. JSON policy validation and loading.
-7. Network and filesystem policy matching.
-8. Unauthorized activity detection and enforcement.
-9. Security event generation.
-10. Daemon startup and shutdown.
-11. Systemd service functionality.
-12. Performance and regression testing.
-
-**Note:** Detection, policy matching, and actual kernel-level enforcement are tested separately. A successful unit test does not establish that an operation is blocked by the running eBPF program.
-
-## 3. Testing Environment
+## 2. Test Environment
 
 | Component | Configuration |
 |---|---|
-| Operating System | Ubuntu 24.04 LTS |
-| Kernel Technology | eBPF |
+| Operating System | Ubuntu 24.04 |
+| Kernel | 7.0.0-44-generic |
 | Python | 3.12.3 |
-| GCC | 13.3.0 |
-| Git | 2.43.0 |
-| Testing Framework | pytest 7.4.4 |
 | BCC | 0.37.0 |
-| Virtual Machine | VirtualBox |
-| RAM | 4 GB |
-| CPU | 2 cores |
+| GCC | 13.3.0 |
+| Pytest | 7.4.4 |
+| Privileges | Root required for eBPF tests |
+| Project | KernelGuard |
 
-Root privileges are required for real-kernel eBPF testing.
+## 3. Testing Scope
 
-## 4. Week-wise Testing Plan
+The testing scope includes:
 
-### Week 1 – Environment and Test Planning
+- Installation and environment validation.
+- Daemon startup and shutdown.
+- eBPF event monitoring.
+- Process execution monitoring.
+- File-write audit event capture.
+- Network connection monitoring.
+- Policy matching and enforcement.
+- PID and cgroup isolation.
+- Event delivery performance.
+- Systemd service packaging.
+- Regression and security testing.
 
-Activities:
-- Prepare the Linux testing environment.
-- Install required development tools.
-- Prepare the testing directory.
-- Document the testing strategy.
-- Prepare environment setup and test-plan documentation.
+## 4. Testing Approach
 
-**Status:** Initial environment setup and documentation completed.
+The following testing approaches are used:
 
-### Week 2 – Functional and Performance Testing
-
-Activities:
-- Prepare file-write and network audit tests.
-- Measure eBPF event-processing latency.
-- Verify PID-based monitoring.
-- Verify cgroup-based monitoring.
-- Test policy validation and matching.
-- Document Week 2 QA results.
-
-**Status:**
-- Latency benchmark captured all 202 expected events with zero losses in the recorded 23 December run.
-- PID and cgroup isolation testing passed, including target-program logging on the VM.
-- Policy unit testing completed with 52 passing tests.
-- TCP audit runtime test passed on the Ubuntu VM.
-- Network and filesystem ALLOW/DENY enforcement tests passed.
-- Final full regression on 28 December: 128 passed, 0 failed, 0 skipped, with 69 warnings.
-
-### Week 3 – Security Testing
-
-Planned activities:
-- Test unauthorized program execution.
-- Test unauthorized network connections.
-- Test filesystem write operations.
-- Verify ALLOW and DENY policy behaviour.
-- Verify whether unauthorized operations are blocked and logged.
-- Document security limitations and findings.
-
-**Status:** Planned. Runtime enforcement testing depends on successful integration of the required policy and eBPF components.
-
-### Week 4 – Integration and Regression Testing
-
-Planned activities:
-- Test daemon startup and shutdown.
-- Verify cgroup integration.
-- Test systemd service functionality.
-- Run the complete pytest suite.
-- Retest fixed issues.
-- Prepare the final security and QA reports.
-
-**Status:** Pending integration and final verification.
+1. **Unit testing:** Verify individual Python functions and modules.
+2. **Integration testing:** Verify communication between the daemon, eBPF program, and policy components.
+3. **Kernel-level testing:** Verify actual event capture and enforcement on a running Linux kernel.
+4. **Performance testing:** Measure event delivery delay and event loss.
+5. **Regression testing:** Ensure existing functionality continues to work after changes.
+6. **Packaging testing:** Verify systemd service configuration and lifecycle.
 
 ## 5. Test Cases
 
-| Test ID | Test Scenario | Expected Result | Current Status |
+| Test ID | Test Case | Expected Result | Status |
 |---|---|---|---|
-| TC01 | Execute a monitored program | Execution event is detected | PASS – target-program logging verified on the VM |
-| TC02 | Write to a test file | WRITE event is detected | Separate `vfs_write` audit verification not confirmed |
-| TC03 | Connect to a restricted IP | Connection is handled according to policy | PASS – network ALLOW/DENY enforcement verified |
-| TC04 | Monitor a specific PID | Only target process events are reported | PASS – PID and cgroup isolation verified on the VM |
-| TC05 | Execute an unauthorized program | Operation is denied according to policy | Requires separate verification |
-| TC06 | Perform multiple file writes | File operation follows filesystem policy | PASS – filesystem ALLOW/DENY verified through `file_open`; separate WRITE-event audit verification remains open |
-| TC07 | Stop the daemon | Kernel probes are detached | Requires verification |
-| TC08 | Start the systemd service | Daemon starts successfully | Requires verification |
-| TC09 | Validate JSON policy | Valid policies are accepted and invalid policies rejected | PASS – unit testing |
-| TC10 | Test policy matching | ALLOW, DENY, and default behaviour are matched correctly | PASS – unit testing |
-| TC11 | Generate a TCP connection | CONNECT event with destination port is captured | PASS – TCP audit test passed on Ubuntu VM |
-| TC12 | Test cgroup isolation | Target process events are isolated correctly | PASS – target-program logging verified on the VM |
+| TC01 | Environment and dependency validation | Required dependencies and kernel headers are available | PASS |
+| TC02 | File-write audit monitoring | Regular-file writes generate WRITE audit events | PASS |
+| TC03 | Network connection monitoring | TCP connection events are captured | Integration pending |
+| TC04 | Process execution monitoring | Process execution events are captured | Partial |
+| TC05 | PID/cgroup isolation | Events are associated with the intended process or cgroup | PASS |
+| TC06 | Filesystem policy testing | ALLOW/DENY decisions are applied through the file-open enforcement hook | PASS in recorded tests; further integration pending |
+| TC07 | eBPF probe cleanup | Probes are independently verified as detached after shutdown | PENDING |
+| TC08 | Systemd service startup | KernelGuard starts successfully through systemd | PASS |
+| TC09 | Systemd service shutdown and restart | Service stops and restarts cleanly | PASS |
+| TC10 | Performance benchmark | Event delivery delay and lost events are measured | PASS |
+| TC11 | Regression testing | Existing test suite passes | PASS |
 
-## 6. Event Delivery Delay Benchmarking
+## 6. Performance and Benchmark Testing
 
 The benchmark is located at `benchmarks/latency.py`.
 
-Run it from the repository root using:
+Run it from the repository root:
 
 `sudo python3 -m benchmarks.latency`
 
-The benchmark launches 200 `/bin/true` processes and measures the delay from the kernel event timestamp to daemon reporting. This is **event delivery delay**, not execution time inside the eBPF hook.
+The benchmark launches 200 `/bin/true` processes and measures the delay from the kernel event timestamp to daemon reporting. This measures event delivery delay, not execution time inside the eBPF hook.
 
-### Latest Ubuntu VM Result – 23 December 2026
+**Latest recorded benchmark – 23 December 2026:**
 
-| Run | Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
-|---|---:|---:|---:|---:|---:|
-| 1 | ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
+| Expected Events | Events Captured | Lost Events | Median Delivery Delay | Maximum Delivery Delay |
+|---:|---:|---:|---:|---:|
+| ~202 | 202 | 0 | 0.507 ms | 2.388 ms |
 
-**Observation:** All 202 expected events were captured, with zero lost events. The median event delivery delay was 0.507 ms.
+**Latest recorded event count:** 202 events captured, 0 lost.
 
-## 7. Policy Testing
+Further performance investigation may be useful.
 
-Policy testing was performed using Person 3's implementation in a separate Ubuntu QA worktree.
+## 7. Runtime Integration Testing
 
-The following modules were executed:
+Runtime integration testing verifies that the KernelGuard daemon loads the eBPF program and receives events from monitored kernel operations.
 
-- `tests/test_policy.py`
-- `tests/test_policy_validation.py`
-- `tests/test_policy_maps.py`
-- `tests/test_week2_cli.py`
-- `tests/test_policy_matching.py`
+The following areas are covered:
 
-**Result: 52 passed in 0.215 seconds.**
+- Daemon initialization and BPF program loading.
+- Event polling and event decoding.
+- Process execution monitoring.
+- TCP connection monitoring.
+- File-write audit monitoring.
+- Event logging and cleanup.
 
-Coverage included:
-- IPv4 and IPv6 network rules.
-- Filesystem path rules and directory boundaries.
+Kernel-level tests require root privileges and a working BCC environment.
+
+## 8. File-Write Audit Verification
+
+A dedicated test is available at:
+
+`tests/test_write_audit.py`
+
+Run:
+
+`sudo python3 -m pytest -v -s tests/test_write_audit.py`
+
+The test:
+
+- Loads the production eBPF source.
+- Creates a regular file from a monitored child process.
+- Performs a file-write operation.
+- Checks that the expected WRITE event is captured.
+- Verifies the resulting file contents.
+
+**Latest result – 29 December 2026:**
+
+- Tests passed: 1
+- Tests failed: 0
+- Warnings: 3
+- Execution time: 4.19 seconds
+
+**Status:** PASS. This verifies `vfs_write` audit-event capture. It does not establish write blocking or policy enforcement.
+
+## 9. Systemd Packaging Verification
+
+The systemd service file is available in the repository root:
+
+`kernelguard.service`
+
+Service configuration is installed at:
+
+`/etc/systemd/system/kernelguard.service`
+
+The following operations were tested:
+
+| Operation | Expected Result | Status |
+|---|---|---|
+| Service configuration verification | No systemd configuration errors | PASS |
+| Daemon reload | Service configuration is recognized | PASS |
+| Service startup | Service becomes active | PASS |
+| Log creation | `/var/log/kernelguard.jsonl` is created | PASS |
+| Event logging | Events are written to the log | PASS |
+| Service shutdown | Service becomes inactive cleanly | PASS |
+| Service restart | Service becomes active again | PASS |
+| Automatic boot enablement | Service starts automatically on boot | PENDING |
+| Independent eBPF probe-detachment verification | No probes remain attached after shutdown | PENDING |
+
+Commands used for verification:
+
+`sudo systemd-analyze verify /etc/systemd/system/kernelguard.service`
+
+`sudo systemctl daemon-reload`
+
+`sudo systemctl start kernelguard.service`
+
+`sudo systemctl status kernelguard.service`
+
+`sudo journalctl -u kernelguard.service -n 30 --no-pager`
+
+`sudo systemctl stop kernelguard.service`
+
+## 10. Security Testing
+
+Security testing focuses on:
+
+- Root privilege requirements.
+- Process isolation.
 - Policy validation.
-- Policy-map key layout.
-- CLI policy loading and validation.
-- CIDR and directory matching.
-- DENY priority over ALLOW.
-- Default policy behaviour.
+- Filesystem access decisions.
+- Network monitoring.
+- Correct event reporting.
+- Daemon cleanup and shutdown.
 
-**Verified runtime results:**
-- Network ALLOW and DENY enforcement tests passed.
-- Filesystem ALLOW and DENY enforcement tests passed through the `file_open` LSM hook.
+**Important distinction:** Audit-event capture and enforcement are separate behaviours. A WRITE event confirms monitoring activity, while an actual DENY decision must be verified independently through the enforcement hook.
 
-**Verified runtime results:**
-- Policy-map insertion, replacement, and removal: PASS - `tests/test_daemon.py::test_policy_load_replace_unload` and `tests/test_kernel.py::test_reload_and_unload`.
-- Network default-deny behaviour: PASS - `tests/test_kernel.py::test_network_policy`.
-- Filesystem default-deny behaviour: PASS - `tests/test_kernel.py::test_path_policy`.
-- Network ALLOW behaviour: PASS - `tests/test_policy_enforcement.py::test_network_allow_permits_connection`.
+## 11. Known Issues and Pending Verification
 
-**Status:** Policy unit tests, policy-map lifecycle, default-deny behaviour, and tested network and filesystem enforcement cases passed.
+The following items require further integration or verification:
 
-## 8. Security Testing
+1. TCP connection monitoring has passed audit testing; final integrated kernel-level verification remains pending.
+2. Process execution monitoring needs additional verification for missing target EXEC events.
+3. Unauthorized process execution verification remains open.
+4. Independent eBPF probe-detachment verification remains pending.
+5. Automatic systemd boot enablement has not yet been tested.
+6. Network ALLOW/DENY enforcement through `socket_connect` and filesystem ALLOW/DENY enforcement through `file_open` have passed recorded tests. Further integrated verification remains pending.
+7. File-write audit capture through `vfs_write` is verified, but this hook does not independently block file writes.
 
-All security tests will be performed in an isolated Ubuntu test environment using harmless test programs, localhost connections, and temporary files.
+## 12. Historical and Latest QA Results
 
-Each test will record:
+Previous QA runs are retained as historical evidence.
 
-- Attempted activity.
-- Detection status.
-- Blocking status.
-- Alert or log evidence.
-- Test result (PASS/FAIL).
+| Date | Testing Activity | Result |
+|---|---|---|
+| 22 December 2026 | Earlier kernel-level testing | Historical result |
+| 23 December 2026 | Latency benchmark | 202 events captured, 0 lost |
+| 28 December 2026 | Full regression testing | 128 passed, 0 failed, 0 skipped |
+| 29 December 2026 | Dedicated file-write audit test | 1 passed, 0 failed, 3 warnings, 4.19 seconds |
+| 29 December 2026 | Latest full regression testing | 140 passed, 0 failed, 0 skipped, 72 warnings, 101.10 seconds |
 
-Current security findings:
-- PID and cgroup isolation tests passed, including target-program logging on the VM.
-- Policy unit tests passed.
-- Network ALLOW/DENY enforcement passed through the `socket_connect` LSM hook.
-- Filesystem ALLOW/DENY enforcement passed through the `file_open` LSM hook.
-- TCP audit runtime test passed on the Ubuntu VM.
-- The `vfs_write` hook is audit-only; separate WRITE-event monitoring verification remains open.
-- Policy-map insertion/removal and default-deny behaviour passed the runtime tests listed above.
+The 28 December result is retained as historical evidence. The 29 December result is the latest full regression run.
 
-## 9. Known Issues and Limitations
+## 13. Overall QA Status – 29 December 2026
 
-1. Runtime policy-map insertion and removal passed: `test_policy_load_replace_unload` and `test_reload_and_unload`.
-2. Network and filesystem default-deny behaviour passed: `test_network_policy` and `test_path_policy`.
-3. Separate `vfs_write` WRITE-event monitoring verification remains open; the hook is audit-only.
-4. Event-decoder compatibility passed: `tests/test_events.py::test_layout_matches_kg_common_h`.
-5. eBPF testing requires compatible Linux kernel headers, BCC, and root privileges.
-6. Systemd packaging and lifecycle verification remain pending.
+**Completed:**
 
-**Resolved:**
-- Network and filesystem ALLOW/DENY enforcement tests passed.
-- TCP audit runtime test passed on the Ubuntu VM.
-- The 28 December full regression suite completed with 128 passed, 0 failed, and 0 skipped (69 warnings, 95.57 seconds).
+- Environment and dependency validation.
+- Full regression testing: 140 passed, 0 failed, 0 skipped.
+- Dedicated `vfs_write` audit-event capture test.
+- Recorded network ALLOW/DENY policy tests through the `socket_connect` enforcement hook.
+- Recorded filesystem ALLOW/DENY policy tests through the `file_open` enforcement hook.
+- Policy unit tests: 52 passed.
+- Policy-map insertion, removal, and default-deny behaviour verification.
+- PID/cgroup isolation testing.
+- Performance benchmark and event-loss measurement.
+- Systemd service configuration verification.
+- Systemd startup, logging, shutdown, and restart testing.
+- QA documentation updates.
 
-## 10. Expected Outcome
+**Pending:**
 
-KernelGuard should:
+- Final integrated TCP monitoring verification.
+- Additional process execution monitoring verification.
+- Unauthorized process execution verification.
+- Independent eBPF probe-detachment verification.
+- Automatic systemd boot enablement testing.
+- Further integrated kernel-level policy verification.
 
-- Monitor the target process and capture relevant security events.
-- Isolate target processes using PID and cgroup filtering.
-- Detect unauthorized activities.
-- Apply configured network and filesystem security policies.
-- Block restricted operations where kernel enforcement is implemented.
-- Generate appropriate security alerts and logs.
-- Clean up resources when the daemon stops.
-- Operate reliably through the systemd service.
-
-All expected behaviours must be verified through appropriate unit, integration, and real-kernel tests before being reported as completed.
-
-## 11. Overall QA Status – 22 December 2026 (Historical Snapshot)
-
-| QA Activity | Status |
-|---|---|
-| Environment setup | Completed |
-| Test planning documentation | Updated |
-| Latency benchmarking | Completed; further investigation required |
-| PID isolation | Tested; issue identified |
-| Cgroup isolation | Tested; issue identified |
-| Policy unit testing | 52 tests passed |
-| Policy source inspection | Completed |
-| Live policy enforcement | Pending |
-| TCP audit test preparation | Completed |
-| TCP audit runtime testing | Pending integration |
-| File-write audit testing | Pending integration |
-| Full regression testing | Pending rerun |
-| Systemd packaging verification | Pending |
-| Final security report | Pending |
-
-**Historical conclusion (22 December):** At that time, integration, runtime enforcement, regression, and packaging checks were still pending.
-
-## 12. Overall QA Status – 28 December 2026
-
-| QA Activity | Latest Status |
-|---|---|
-| Environment setup | Completed |
-| Test planning documentation | Updated |
-| Latency benchmarking | Completed – 202 events captured, 0 lost |
-| PID isolation | PASS |
-| Cgroup isolation | PASS |
-| Policy unit testing | PASS – 52 tests |
-| Network ALLOW/DENY enforcement | PASS |
-| Filesystem ALLOW/DENY enforcement through `file_open` | PASS |
-| TCP audit runtime test | PASS |
-| Separate `vfs_write` WRITE-event monitoring | Verification pending |
-| Policy-map insertion/removal | PASS - `test_policy_load_replace_unload`; `test_reload_and_unload` |
-| Default-deny runtime behaviour | PASS - `test_network_policy`; `test_path_policy`; `test_network_allow_permits_connection` |
-| Event-decoder compatibility | PASS - `test_layout_matches_kg_common_h` |
-| Full regression suite | PASS – 128 passed, 0 failed, 0 skipped |
-| Systemd packaging and lifecycle | Pending |
-| Final security report | QA results documented; further open checks remain |
-
-**Current conclusion:** Core runtime enforcement and TCP audit tests passed, and the complete regression suite passed on the Ubuntu VM. Separate WRITE-event monitoring and systemd packaging still require verification before final project validation.
+**Overall status:** Core Person 4 QA and systemd packaging work has been completed. The latest full regression suite passed. Remaining items are documented as pending integration or additional verification.
