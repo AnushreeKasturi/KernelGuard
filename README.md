@@ -59,6 +59,8 @@ Save monitoring events to a JSONL file:
 sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh
 ```
 
+When the run ends, KernelGuard prints a summary to stderr: events per type, how many were blocked, and which targets were blocked most. Add `--no-summary` to turn it off.
+
 `sudo python3 demos/pid_scope.py` demonstrates PID and cgroup filtering. See the `demos/` directory for additional examples.
 
 ## Testing

@@ -16,6 +16,9 @@ Standalone use, for testing the controller on its own:
     sudo python3 -m kernelguard.daemon --all --json
     sudo python3 -m kernelguard.daemon --check
     sudo python3 -m kernelguard.daemon --log-file run.jsonl -- ./script.sh
+
+At exit the CLI prints a summary (events per type, what was blocked, lost
+events) to stderr; --no-summary turns it off.
 """
 
 import argparse
@@ -31,6 +34,7 @@ from .cgroup import Cgroup, CgroupError
 from .eventlog import EventLog, EventLogError
 from .events import Event
 from .policy_maps import RULE_MAPS, compile_policy, make_key
+from .summary import RunSummary
 
 log = logging.getLogger("kernelguard.daemon")
 
@@ -143,6 +147,7 @@ class KernelGuardDaemon:
         self.has_lsm_hooks = False
         self.enforcing = False
         self.enforcement_problem = None
+        self.summary = RunSummary()
 
     # -- loading ----------------------------------------------------------
     def load(self):
@@ -165,6 +170,7 @@ class KernelGuardDaemon:
         self._set_cfg(CFG_FOLLOW_FORKS, 1 if self.follow_forks else 0)
         self.set_mode("all")
         self._check_enforcement()
+        self.summary = RunSummary()  # time the run, not the compile
         return self
 
     def _check_enforcement(self, lsm_list=None, **probe):
@@ -283,15 +289,20 @@ class KernelGuardDaemon:
         except Exception:
             log.exception("could not decode event")
             return
+        self.summary.add(ev)
         try:
             self.on_event(ev)
         except Exception:
             log.exception("event callback failed")
 
+    def _lost(self, n):
+        self.summary.add_lost(n)
+        self.on_lost(n)
+
     def open_events(self):
         if not self._events_open:
             self._table("kg_events").open_perf_buffer(
-                self._handle, page_cnt=self.page_cnt, lost_cb=self.on_lost)
+                self._handle, page_cnt=self.page_cnt, lost_cb=self._lost)
             self._events_open = True
 
     def poll(self, timeout_ms=100):
@@ -479,6 +490,8 @@ def _parse_args(argv):
     p.add_argument("--check", action="store_true",
                    help="check whether this machine can run KernelGuard, "
                         "then exit")
+    p.add_argument("--no-summary", action="store_true",
+                   help="do not print the run summary at exit")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("command", nargs=argparse.REMAINDER,
                    help="command to run under KernelGuard (after --)")
@@ -536,8 +549,10 @@ def main(argv=None):
 
     daemon = KernelGuardDaemon(source=args.source, on_event=on_event,
                                follow_forks=not args.no_follow_forks)
+    ran = False
     try:
         with daemon:
+            ran = True  # only summarise runs that got past loading
             if policy is not None:
                 daemon.load_policy(policy)
             if args.command:
@@ -553,6 +568,9 @@ def main(argv=None):
         print(f"kernelguard: {e}", file=sys.stderr)
         return 1
     finally:
+        if ran and not args.no_summary:
+            for line in daemon.summary.lines():
+                print(f"kernelguard: {line}", file=sys.stderr)
         if eventlog is not None:
             eventlog.close()
             log.info("wrote %d events to %s", eventlog.count, eventlog.path)

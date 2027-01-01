@@ -178,6 +178,28 @@ with EventLog("run.jsonl") as log, KernelGuardDaemon(on_event=log) as kg:
     kg.run_target(["python3", "untrusted.py"])
 ```
 
+### Run summary
+
+When a run ends (the target exits, or you press Ctrl+C), the daemon prints a
+short summary to stderr. This is a real run of a Python script that tries to
+connect to 127.0.0.1:9 under `policies/block_all_network.json`:
+
+```
+kernelguard: summary: 2 events, 1 blocked, 0 lost, in 0.9s
+kernelguard:   CONNECT  ALLOW 0  BLOCK 1
+kernelguard:   EXEC     ALLOW 1  BLOCK 0
+kernelguard:   most blocked:
+kernelguard:         1  CONNECT 127.0.0.1:9
+```
+
+It goes to stderr so that `--json` output on stdout stays clean for pipes.
+The time counts from when the hooks were attached, not from the start of
+compiling. If the kernel dropped events (the perf buffer was full), the
+summary says how many and warns that the counts are a lower bound.
+`--no-summary` turns it off. Library users can read `kg.summary` (a
+`RunSummary` from `kernelguard/summary.py`): `total`, `blocked`, `lost`,
+`to_dict()` and `lines()`.
+
 ## Is the policy actually enforced?
 
 Blocking needs two things: LSM hooks (`LSM_PROBE`) in the loaded program, and

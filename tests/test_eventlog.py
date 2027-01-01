@@ -8,6 +8,7 @@ from kernelguard import daemon as d
 from kernelguard import events
 from kernelguard.eventlog import EventLog, EventLogError
 from kernelguard.events import Event, RawEvent
+from kernelguard.summary import RunSummary
 
 
 def make_event(**kw):
@@ -104,6 +105,7 @@ class StubDaemon:
 
     def __init__(self, on_event, **kw):
         self.on_event = on_event
+        self.summary = RunSummary()
 
     def __enter__(self):
         return self
@@ -112,8 +114,10 @@ class StubDaemon:
         pass
 
     def run_forever(self):
-        self.on_event(make_event(type=events.EV_EXEC, pid=11, path=b"/bin/a"))
-        self.on_event(make_event(type=events.EV_EXEC, pid=12, path=b"/bin/b"))
+        for pid, path in ((11, b"/bin/a"), (12, b"/bin/b")):
+            ev = make_event(type=events.EV_EXEC, pid=pid, path=path)
+            self.summary.add(ev)  # the real daemon does this in _handle
+            self.on_event(ev)
 
 
 @pytest.fixture
@@ -138,3 +142,17 @@ def test_main_writes_log_file(as_root, tmp_path, capsys, quiet):
 def test_main_bad_log_file_fails_before_loading(as_root, tmp_path, capsys):
     assert d.main(["--all", "--log-file", str(tmp_path / "no" / "x")]) == 1
     assert "cannot open log file" in capsys.readouterr().err
+
+
+def test_main_prints_summary_to_stderr(as_root, tmp_path, capsys):
+    assert d.main(["--all", "-q", "--log-file", str(tmp_path / "r.jsonl")]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""  # stdout stays clean for --json pipelines
+    assert "kernelguard: summary: 2 events, 0 blocked" in captured.err
+    assert "EXEC     ALLOW 2" in captured.err
+
+
+def test_main_no_summary(as_root, tmp_path, capsys):
+    argv = ["--all", "-q", "--no-summary", "--log-file", str(tmp_path / "r.jsonl")]
+    assert d.main(argv) == 0
+    assert "summary" not in capsys.readouterr().err
