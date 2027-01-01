@@ -2,21 +2,24 @@
 
 ## 1. Objective
 
-Review and test the policy engine and test cases developed by Person 3 to prepare for policy-related quality assurance.
+Review and independently test the policy engine and policy-related features developed by Person 3, including policy-map insertion, stale-rule removal, and network default-deny enforcement.
 
 ## 2. Files Reviewed
 
-The following files from Person 3's branch were reviewed:
+The following files were reviewed:
 
 - `kernelguard/policy.py`
 - `kernelguard/cli.py`
+- `kernelguard/policy_maps.py`
+- `kernelguard/daemon.py`
 - `tests/test_policy.py`
 - `tests/test_policy_validation.py`
 - `tests/test_policy_matching.py`
+- `policies/block_all_network.json`
 
 ## 3. Test Coverage Reviewed
 
-Initially, 36 test cases were identified across the three policy test files.
+Initially, 36 test cases were identified across the policy test files.
 
 The test scenarios cover:
 
@@ -31,7 +34,7 @@ The test scenarios cover:
 
 ## 4. Additional Policy Testing
 
-Further policy-related testing was performed using five test files:
+Additional policy-related testing was performed using five test files:
 
 - `tests/test_policy.py`
 - `tests/test_policy_validation.py`
@@ -52,17 +55,51 @@ The tests covered:
 - DENY rule priority.
 - Default policy behaviour.
 
-## 5. QA Observations
+## 5. Independent Runtime Verification
 
-- The policy implementation includes network and filesystem rule matching.
-- Policy validation checks the structure and values of JSON configurations.
-- The CLI supports policy-related options.
-- Policy map preparation and matching logic were tested.
+Three additional runtime checks were performed using the actual `KernelGuardDaemon` and CLI in the Ubuntu VM.
+
+### 5.1 Policy-map insertion
+
+- Loaded Policy A containing the IPv4 allow rule `127.0.0.1`.
+- Inspected the actual `kg_net4_allow` map.
+- Confirmed that the expected rule was inserted.
+
+**Result: PASS**
+
+### 5.2 Stale policy-rule removal
+
+- Replaced Policy A with Policy B containing the IPv4 allow rule `127.0.0.2`.
+- Inspected the actual kernel map after replacement.
+- Confirmed that the new rule was inserted.
+- Confirmed that the old rule was removed.
+
+**Result: PASS**
+
+### 5.3 Network default-deny enforcement
+
+- Executed the actual KernelGuard CLI using `--block-network`.
+- The CLI loaded and validated the default network policy.
+- Started a local TCP server on `127.0.0.1` and attempted a connection from the monitored target process.
+- The connection was denied with `PermissionError: [Errno 1] Operation not permitted`.
+- KernelGuard recorded a `BLOCK CONNECT` event.
+- The CLI completed successfully with exit code `0`.
+
+**Result: PASS**
+
+The `block_all_network.json` policy sets the network default to `deny` and the filesystem default to `allow`. Filesystem default-deny enforcement was not tested as part of these runtime checks.
+
+## 6. QA Observations
+
+- Policy validation and matching logic passed the additional unit tests.
+- Runtime policy-map insertion was independently verified.
+- Runtime stale-rule removal after policy replacement was independently verified.
+- Network default-deny enforcement was confirmed through a real localhost connection attempt.
+- The CLI successfully loaded the default network policy when invoked with `--block-network`.
 - A Windows-specific path boundary test encountered a platform-related issue; the corresponding Ubuntu test passed.
-- Live kernel-level policy enforcement is not yet confirmed.
-- Runtime policy map insertion and removal require further verification.
+- Filesystem default-deny enforcement remains outside the scope of the completed runtime checks.
 
-## 6. Testing Status
+## 7. Testing Status
 
 | QA Activity | Status |
 |---|---|
@@ -73,13 +110,19 @@ The tests covered:
 | Policy validation testing | Passed |
 | Policy map preparation testing | Passed |
 | CLI policy testing | Passed |
-| Live eBPF policy enforcement | Pending |
-| Runtime policy map verification | Pending |
+| Runtime policy-map insertion | Passed |
+| Runtime stale-rule removal | Passed |
+| Live network default-deny enforcement | Passed |
+| Filesystem default-deny runtime verification | Not tested |
 
-## 7. Conclusion
+## 8. Conclusion
 
-The initial policy code review and additional policy-related testing have been completed. A total of 52 tests passed across five test files in the Ubuntu environment.
+The policy code review and additional unit testing have been completed successfully, with 52 policy-related tests passing.
 
-Further integration testing is required to verify actual kernel-level network and filesystem policy enforcement through the eBPF components.
+Independent runtime testing also confirmed actual policy-map insertion, stale-rule removal after policy replacement, and network default-deny enforcement through the KernelGuard CLI.
+
+The network default-deny test produced a `BLOCK CONNECT` event and denied a real localhost connection.
+
+Filesystem default-deny enforcement has not yet been independently verified.
 
 **Prepared by:** Person 4 – Packaging & Security QA
