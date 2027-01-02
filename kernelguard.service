@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/home/sahana/KernelGuard
+WorkingDirectory=/opt/KernelGuard
 ExecStart=/usr/bin/python3 -m kernelguard.daemon --all --log-file /var/log/kernelguard.jsonl -q
 Restart=on-failure
 RestartSec=5
