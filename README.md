@@ -87,24 +87,23 @@ On WSL, run `sudo modprobe kheaders` first instead of installing `linux-headers`
 
 KernelGuard can run as a background systemd service.
 
-### 1. Configure the service
+### 1. Install KernelGuard
 
-Check the repository path:
+From the repository root, copy the project into the standard installation directory:
 
 ```bash
-pwd
+sudo mkdir -p /opt/KernelGuard
+sudo cp -r . /opt/KernelGuard/
 ```
 
-Before installing the service, update the `WorkingDirectory` value in `kernelguard.service` to match the absolute path of your KernelGuard repository.
-
-**Important:** The service file provided in this repository uses a sample working directory. Update it before installation if your repository is located elsewhere.
+The service uses `/opt/KernelGuard` as its working directory. The original development repository can remain in your home directory.
 
 ### 2. Install the service
 
 Copy the service file into the systemd directory and reload systemd:
 
 ```bash
-sudo cp kernelguard.service /etc/systemd/system/kernelguard.service
+sudo cp /opt/KernelGuard/kernelguard.service /etc/systemd/system/kernelguard.service
 sudo systemctl daemon-reload
 ```
 
@@ -114,15 +113,29 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now kernelguard.service
 ```
 
-**Note:** This command enables automatic startup at boot and starts the service immediately. Automatic boot behaviour should be verified separately on the target system.
+This enables automatic startup at boot and starts the service immediately.
 
-### 4. Check service status and logs
+### 4. Check service status and working directory
 
 Check the service status:
 
 ```bash
 sudo systemctl status kernelguard.service
 ```
+
+Verify its working directory:
+
+```bash
+sudo systemctl show -p WorkingDirectory kernelguard.service
+```
+
+Expected working directory:
+
+```text
+/opt/KernelGuard
+```
+
+### 5. View service logs
 
 View live service logs:
 
@@ -134,7 +147,13 @@ KernelGuard writes event logs to:
 
 `/var/log/kernelguard.jsonl`
 
-### 5. Stop or restart the service
+View recent events:
+
+```bash
+sudo tail -n 20 /var/log/kernelguard.jsonl
+```
+
+### 6. Stop or restart the service
 
 Stop the service:
 
@@ -148,7 +167,7 @@ Restart the service:
 sudo systemctl restart kernelguard.service
 ```
 
-### 6. Uninstall the service
+### 7. Uninstall the service
 
 Disable and stop the service:
 
@@ -169,18 +188,53 @@ sudo systemctl daemon-reload
 
 See [docs/controller.md](docs/controller.md) for the controller design, kernel-daemon contract, and library API.
 
-## Latest QA Verification – 29 December 2026
+## Latest QA Verification – 2 January 2027
 
-The latest verification was performed on Ubuntu 24.04 with kernel `7.0.0-44-generic`.
+Verification was performed on an Ubuntu 24.04 VM running kernel `7.0.0-44-generic`, Python 3.12.3, and BCC 0.37.0.
 
 | Verification | Result |
 |---|---|
 | Environment readiness (`--check`) | PASS – all 6 checks |
-| Full regression suite | 140 passed, 0 failed, 0 skipped |
+| Full regression suite | 149 passed, 0 failed, 0 skipped |
 | File-write audit test | 1 passed |
 | Policy unit tests | 52 passed |
-| Network ALLOW/DENY enforcement | PASS in recorded tests; further integration pending |
-| Filesystem ALLOW/DENY enforcement | PASS in recorded tests; further integration pending |
+| Network ALLOW/DENY enforcement | PASS in recorded runtime tests |
+| Filesystem specific-path ALLOW/DENY enforcement | PASS in recorded tests |
+| Run-summary and event-log tests | 21 passed, 0 failed, 2 warnings |
 | Systemd startup, logging, shutdown, and restart | PASS |
+| Systemd automatic startup after reboot | PASS |
+| Neutral service installation path | PASS – `/opt/KernelGuard` |
+| eBPF probe detachment after Ctrl+C | PASS |
+| eBPF probe detachment after systemd stop | PASS |
 
-**Note:** Automatic systemd boot verification and independent eBPF probe-detachment verification remain pending.
+### eBPF Probe Detachment Verification
+
+The actual loaded KernelGuard program count was checked before startup, while running, and after shutdown.
+
+| Verification stage | KernelGuard program count |
+|---|---:|
+| Before daemon startup | 0 |
+| Manual daemon running | 7 |
+| After Ctrl+C | 0 |
+| Systemd service running | 7 |
+| After `systemctl stop` | 0 |
+
+The program names were checked explicitly using `bpftool`. The suggested `grep -c kg_` pattern did not match the actual loaded program names, so the exact KernelGuard program names were used for verification.
+
+### Systemd Boot and Packaging Verification
+
+- The service was enabled using `systemctl enable`.
+- The VM was rebooted.
+- KernelGuard automatically started after reboot.
+- Service status was verified as `active (running)`.
+- The configured working directory was verified as `/opt/KernelGuard`.
+- Event records were confirmed in `/var/log/kernelguard.jsonl`.
+- Service shutdown and restart were also verified.
+
+### Filesystem Default-Deny Limitation
+
+Standalone filesystem default-deny testing was intentionally not performed. Blocking all filesystem access would prevent Python from reading its own required libraries, so the target process could not start.
+
+Specific-path filesystem deny-rule tests already cover filesystem blocking behaviour.
+
+**Overall status:** The recorded environment checks, regression tests, policy verification, event monitoring, run-summary tests, systemd packaging, automatic boot startup, and eBPF probe-detachment checks passed on the Ubuntu VM. Filesystem default-deny as a standalone scenario remains intentionally untested for the reason documented above.
